@@ -1,8 +1,16 @@
 diff --git a/TMessagesProj/build.gradle b/TMessagesProj/build.gradle
-index 4450811..82d239e 100644
+index 4450811..930c8ea 100644
 --- a/TMessagesProj/build.gradle
 +++ b/TMessagesProj/build.gradle
-@@ -148,6 +148,14 @@ android {
+@@ -74,6 +74,7 @@ dependencies {
+     implementation 'com.google.mlkit:language-id:17.0.6'
+     implementation 'com.android.billingclient:billing:8.0.0'
+     implementation 'com.google.code.gson:gson:2.11.0'
++    implementation 'org.mozilla:rhino:1.7.15' // GlassGram: JavaScript plugins
+     implementation 'com.google.guava:guava:31.1-android'
+     implementation 'com.google.android.play:integrity:1.3.0'
+     implementation 'com.google.android.gms:play-services-safetynet:18.0.1'
+@@ -148,6 +149,14 @@ android {
          minSdkVersion 23
          targetSdkVersion 36
  
@@ -130,10 +138,10 @@ index 640e841..33c692f 100644
 \ No newline at end of file
 +}
 diff --git a/TMessagesProj/proguard-rules.pro b/TMessagesProj/proguard-rules.pro
-index a76770e..fb0a30b 100644
+index a76770e..e98c380 100644
 --- a/TMessagesProj/proguard-rules.pro
 +++ b/TMessagesProj/proguard-rules.pro
-@@ -84,4 +84,10 @@
+@@ -84,4 +84,14 @@
  
  # Use -keep to explicitly keep any other classes shrinking would remove
  #-dontoptimize
@@ -146,6 +154,10 @@ index a76770e..fb0a30b 100644
 +-keep class top.canyie.pine.** { *; }
 +-keep class com.chaquo.python.** { *; }
 +-dontwarn top.canyie.pine.**
++-keep class org.mozilla.javascript.** { *; }
++-dontwarn org.mozilla.javascript.**
++-dontwarn javax.lang.model.**
++-dontwarn java.beans.**
 diff --git a/TMessagesProj/src/main/assets/darkblue.attheme b/TMessagesProj/src/main/assets/darkblue.attheme
 index 6e6a0f4..27dc3bb 100644
 --- a/TMessagesProj/src/main/assets/darkblue.attheme
@@ -872,11 +884,175 @@ index 6e6a0f4..27dc3bb 100644
 +glass_tabSelectedText=-8399617
 +chats_actionPressedBackground=-14720039
 +chat_outBubbleGradient=-12602113
+diff --git a/TMessagesProj/src/main/assets/glassgram_js/autoreply.js b/TMessagesProj/src/main/assets/glassgram_js/autoreply.js
+new file mode 100644
+index 0000000..a8d2769
+--- /dev/null
++++ b/TMessagesProj/src/main/assets/glassgram_js/autoreply.js
+@@ -0,0 +1,19 @@
++plugin({
++  id: "autoreply",
++  name: "Автоответчик",
++  description: "Отвечает в личных чатах, пока включён (раз в час на каждый чат)",
++  version: "1.0",
++  settings: [
++    { type: "switch", key: "on", title: "Отвечать автоматически", default: false },
++    { type: "input", key: "text", title: "Текст ответа", default: "Привет! Я сейчас не на связи, отвечу позже 🙂" }
++  ],
++  onIncomingMessage: function (msg) {
++    if (GlassGram.setting("on") !== true || !msg.isPrivate) { return; }
++    var key = "last_" + msg.peerId;
++    var last = Number(GlassGram.storageGet(key) || 0);
++    var now = Math.floor(Date.now() / 1000);
++    if (now - last < 3600) { return; }
++    GlassGram.storageSet(key, String(now));
++    GlassGram.sendMessage(msg.peerId, String(GlassGram.setting("text")));
++  }
++});
+diff --git a/TMessagesProj/src/main/assets/glassgram_js/commands.js b/TMessagesProj/src/main/assets/glassgram_js/commands.js
+new file mode 100644
+index 0000000..beef01d
+--- /dev/null
++++ b/TMessagesProj/src/main/assets/glassgram_js/commands.js
+@@ -0,0 +1,46 @@
++plugin({
++  id: "commands",
++  name: "Команды",
++  description: ".ping .time .date .calc .upper .lower .reverse .translit .coin .rand",
++  version: "1.0",
++  commands: {
++    ".ping": function () { return "🏓 pong"; },
++    ".time": function () {
++      var d = new Date();
++      function p(n) { return (n < 10 ? "0" : "") + n; }
++      return "🕒 " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
++    },
++    ".date": function () {
++      var d = new Date();
++      var months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
++      return "📅 " + d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear();
++    },
++    ".calc": function (args) {
++      var expr = args.replace(/,/g, ".").replace(/×/g, "*").replace(/÷/g, "/").replace(/\^/g, "**");
++      if (!/^[0-9+\-*/().%\s*]+$/.test(expr)) { return "🧮 можно только числа и + - * / ^ ( )"; }
++      try {
++        var result = Function("return (" + expr + ")")();
++        return "🧮 " + args + " = " + (Math.round(result * 1e10) / 1e10);
++      } catch (e) { return "🧮 ошибка в выражении"; }
++    },
++    ".upper": function (args) { return args.toUpperCase(); },
++    ".lower": function (args) { return args.toLowerCase(); },
++    ".reverse": function (args) { return Array.from(args).reverse().join(""); },
++    ".translit": function (args) {
++      var map = {"а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"yo","ж":"zh","з":"z","и":"i","й":"y","к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r","с":"s","т":"t","у":"u","ф":"f","х":"kh","ц":"ts","ч":"ch","ш":"sh","щ":"sch","ъ":"","ы":"y","ь":"","э":"e","ю":"yu","я":"ya"};
++      return Array.from(args).map(function (c) {
++        var lower = c.toLowerCase();
++        if (map[lower] === undefined) { return c; }
++        var t = map[lower];
++        return c === lower ? t : t.charAt(0).toUpperCase() + t.slice(1);
++      }).join("");
++    },
++    ".coin": function () { return Math.random() < 0.5 ? "🪙 Орёл" : "🪙 Решка"; },
++    ".rand": function (args) {
++      var parts = args.split(/\s+/).map(Number).filter(function (n) { return !isNaN(n); });
++      var min = parts.length > 1 ? parts[0] : 1;
++      var max = parts.length > 1 ? parts[1] : (parts.length === 1 ? parts[0] : 100);
++      return "🎲 " + (min + Math.floor(Math.random() * (max - min + 1)));
++    }
++  }
++});
+diff --git a/TMessagesProj/src/main/assets/glassgram_js/signature.js b/TMessagesProj/src/main/assets/glassgram_js/signature.js
+new file mode 100644
+index 0000000..780ddd7
+--- /dev/null
++++ b/TMessagesProj/src/main/assets/glassgram_js/signature.js
+@@ -0,0 +1,17 @@
++plugin({
++  id: "signature",
++  name: "Подпись",
++  description: "Добавляет подпись в конец сообщений",
++  version: "1.0",
++  settings: [
++    { type: "input", key: "text", title: "Текст подписи", default: "— отправлено из GlassGram" },
++    { type: "switch", key: "privateOnly", title: "Только в личных чатах", default: false }
++  ],
++  onSendMessage: function (msg) {
++    var text = String(GlassGram.setting("text") || "");
++    if (!text) { return msg.text; }
++    if (GlassGram.setting("privateOnly") === true && !msg.isPrivate) { return msg.text; }
++    if (msg.text.charAt(0) === ".") { return msg.text; }
++    return msg.text + "\n\n" + text;
++  }
++});
+diff --git a/TMessagesProj/src/main/assets/glassgram_js/templates.js b/TMessagesProj/src/main/assets/glassgram_js/templates.js
+new file mode 100644
+index 0000000..8a312ef
+--- /dev/null
++++ b/TMessagesProj/src/main/assets/glassgram_js/templates.js
+@@ -0,0 +1,22 @@
++plugin({
++  id: "templates",
++  name: "Шаблоны",
++  description: "Напиши :сокращение — отправится готовый текст",
++  version: "1.0",
++  settings: [
++    { type: "input", key: "list", title: "Шаблоны (сокр=текст; через ;)", default: "пр=Привет! Как дела?;пк=Пока, на связи!;сп=Спасибо большое!;ок=Хорошо, договорились 👍" }
++  ],
++  onSendMessage: function (msg) {
++    var t = msg.text.trim();
++    if (t.charAt(0) !== ":") { return msg.text; }
++    var key = t.slice(1).toLowerCase();
++    var items = String(GlassGram.setting("list") || "").split(";");
++    for (var i = 0; i < items.length; i++) {
++      var pos = items[i].indexOf("=");
++      if (pos > 0 && items[i].slice(0, pos).trim().toLowerCase() === key) {
++        return items[i].slice(pos + 1).trim();
++      }
++    }
++    return msg.text;
++  }
++});
+diff --git a/TMessagesProj/src/main/assets/glassgram_js/weather.js b/TMessagesProj/src/main/assets/glassgram_js/weather.js
+new file mode 100644
+index 0000000..666d078
+--- /dev/null
++++ b/TMessagesProj/src/main/assets/glassgram_js/weather.js
+@@ -0,0 +1,19 @@
++plugin({
++  id: "weather",
++  name: "Погода",
++  description: ".weather Город — отправляет погоду (wttr.in)",
++  version: "1.0",
++  commands: {
++    ".weather": function (args, msg) {
++      var city = args.trim() || "Moscow";
++      GlassGram.httpGet("https://wttr.in/" + encodeURIComponent(city) + "?format=3&lang=ru", function (text, error) {
++        if (text && !error) {
++          GlassGram.sendMessage(msg.peerId, "🌤 " + text.trim());
++        } else {
++          GlassGram.sendMessage(msg.peerId, "🌤 не удалось получить погоду для " + city);
++        }
++      });
++      return null;
++    }
++  }
++});
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-index d59b29a..e5806c9 100644
+index d59b29a..d9150f0 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java
-@@ -4419,6 +4419,11 @@ public class AndroidUtilities {
+@@ -2499,6 +2499,10 @@ public class AndroidUtilities {
+     }
+ 
+     public static Typeface getTypeface(String assetPath) {
++        final Typeface glassFont = GlassFonts.forAsset(assetPath); // GlassGram: custom font
++        if (glassFont != null) {
++            return glassFont;
++        }
+         synchronized (typefaceCache) {
+             if (!typefaceCache.containsKey(assetPath)) {
+                 try {
+@@ -4419,6 +4423,11 @@ public class AndroidUtilities {
          if (f == null || !f.exists()) {
              f = FileLoader.getInstance(message.currentAccount).getPathToMessage(message.messageOwner);
          }
@@ -929,12 +1105,161 @@ index ca82181..7de2b9d 100644
  
      static {
          if (ApplicationLoader.applicationContext != null) {
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassChatLock.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassChatLock.java
+new file mode 100644
+index 0000000..910a111
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassChatLock.java
+@@ -0,0 +1,143 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Color;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.annotation.NonNull;
++import androidx.biometric.BiometricManager;
++import androidx.biometric.BiometricPrompt;
++import androidx.core.content.ContextCompat;
++
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.ActionBar.Theme;
++import org.telegram.ui.LaunchActivity;
++
++import java.util.HashSet;
++import java.util.Set;
++
++/**
++ * GlassGram: chats locked with the phone's own lock (fingerprint, face or PIN / pattern).
++ */
++public final class GlassChatLock {
++
++    private GlassChatLock() {
++    }
++
++    private static final int AUTHENTICATORS = BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
++
++    private static SharedPreferences prefs() {
++        return ApplicationLoader.applicationContext.getSharedPreferences("glassgram_locks", Context.MODE_PRIVATE);
++    }
++
++    private static String key(int account, long dialogId) {
++        return account + "_" + dialogId;
++    }
++
++    public static boolean isLocked(int account, long dialogId) {
++        return dialogId != 0 && prefs().getBoolean(key(account, dialogId), false);
++    }
++
++    public static void setLocked(int account, long dialogId, boolean locked) {
++        if (locked) {
++            prefs().edit().putBoolean(key(account, dialogId), true).apply();
++        } else {
++            prefs().edit().remove(key(account, dialogId)).apply();
++        }
++    }
++
++    public static boolean canLock(Context context) {
++        return BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS;
++    }
++
++    /** Asks for the phone lock; {@code done} runs with true when it was passed. */
++    public static void authenticate(String title, Utilities.Callback<Boolean> done) {
++        final LaunchActivity activity = LaunchActivity.instance;
++        if (activity == null) {
++            done.run(false);
++            return;
++        }
++        if (!canLock(activity)) {
++            done.run(false);
++            return;
++        }
++        final BiometricPrompt prompt = new BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), new BiometricPrompt.AuthenticationCallback() {
++            @Override
++            public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
++                done.run(true);
++            }
++
++            @Override
++            public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
++                done.run(false);
++            }
++        });
++        final BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
++            .setTitle(title)
++            .setSubtitle(LocaleController.getString(R.string.GlassLockSubtitle))
++            .setAllowedAuthenticators(AUTHENTICATORS)
++            .build();
++        try {
++            prompt.authenticate(info);
++        } catch (Exception e) {
++            FileLog.e(e);
++            done.run(false);
++        }
++    }
++
++    private static final Set<String> unlockedThisVisit = new HashSet<>();
++
++    /** Covers a locked chat until the phone lock is passed. */
++    public static void protect(BaseFragment fragment, View fragmentView, int account, long dialogId) {
++        if (!(fragmentView instanceof ViewGroup) || !isLocked(account, dialogId)) {
++            return;
++        }
++        final Context context = fragmentView.getContext();
++        final FrameLayout cover = new FrameLayout(context);
++        cover.setClickable(true);
++        cover.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, fragment.getResourceProvider()) | 0xFF000000);
++        final LinearLayout box = new LinearLayout(context);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setGravity(Gravity.CENTER_HORIZONTAL);
++        final TextView icon = new TextView(context);
++        icon.setText("🔒");
++        icon.setTextSize(48);
++        icon.setGravity(Gravity.CENTER);
++        box.addView(icon);
++        final TextView text = new TextView(context);
++        text.setText(LocaleController.getString(R.string.GlassLockedChat));
++        text.setTextSize(16);
++        text.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, fragment.getResourceProvider()));
++        text.setGravity(Gravity.CENTER);
++        text.setPadding(AndroidUtilities.dp(32), AndroidUtilities.dp(12), AndroidUtilities.dp(32), AndroidUtilities.dp(16));
++        box.addView(text);
++        final TextView button = new TextView(context);
++        button.setText(LocaleController.getString(R.string.GlassUnlock));
++        button.setTextSize(16);
++        button.setTextColor(Color.WHITE);
++        button.setGravity(Gravity.CENTER);
++        button.setPadding(AndroidUtilities.dp(28), AndroidUtilities.dp(12), AndroidUtilities.dp(28), AndroidUtilities.dp(12));
++        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(AndroidUtilities.dp(22), Theme.getColor(Theme.key_featuredStickers_addButton, fragment.getResourceProvider()), 0x33000000));
++        box.addView(button);
++        cover.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
++        ((ViewGroup) fragmentView).addView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++
++        final Runnable ask = () -> authenticate(LocaleController.getString(R.string.GlassLockedChat), ok -> {
++            if (ok) {
++                cover.animate().alpha(0f).setDuration(180).withEndAction(() -> {
++                    if (cover.getParent() instanceof ViewGroup) {
++                        ((ViewGroup) cover.getParent()).removeView(cover);
++                    }
++                }).start();
++            }
++        });
++        button.setOnClickListener(v -> ask.run());
++        AndroidUtilities.runOnUIThread(ask, 350);
++    }
++}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassConfig.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassConfig.java
 new file mode 100644
-index 0000000..e9ee115
+index 0000000..53076d0
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassConfig.java
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,530 @@
 +package org.telegram.messenger;
 +
 +import android.content.Context;
@@ -982,6 +1307,9 @@ index 0000000..e9ee115
 +    private static boolean ghostStories;
 +    private static boolean ghostOnline;
 +    private static boolean ghostTyping;
++    private static boolean confirmSend;
++    private static boolean selfPremiumBadge;
++    private static boolean streamerMode;
 +
 +    public static SharedPreferences prefs() {
 +        return ApplicationLoader.applicationContext.getSharedPreferences("glassgram", Context.MODE_PRIVATE);
@@ -1016,6 +1344,9 @@ index 0000000..e9ee115
 +            ghostStories = p.getBoolean("ghostStories", false);
 +            ghostOnline = p.getBoolean("ghostOnline", false);
 +            ghostTyping = p.getBoolean("ghostTyping", false);
++            confirmSend = p.getBoolean("confirmSend", false);
++            selfPremiumBadge = p.getBoolean("selfPremiumBadge", false);
++            streamerMode = p.getBoolean("streamerMode", false);
 +            loaded = true;
 +        }
 +    }
@@ -1220,6 +1551,195 @@ index 0000000..e9ee115
 +        return request;
 +    }
 +
++    // --- double tap ---
++
++    public static final int DOUBLE_TAP_REACTION = 0;
++    public static final int DOUBLE_TAP_REPLY = 1;
++    public static final int DOUBLE_TAP_COPY = 2;
++    public static final int DOUBLE_TAP_DETAILS = 3;
++    public static final int DOUBLE_TAP_NOTHING = 4;
++
++    public static int doubleTapAction() {
++        return prefs().getInt("doubleTap", DOUBLE_TAP_REACTION);
++    }
++
++    public static void setDoubleTapAction(int value) {
++        put("doubleTap", value);
++    }
++
++    // --- confirm sending stickers / GIFs / voice ---
++
++    private static final java.util.Set<SendMessagesHelper.SendMessageParams> confirmedSends =
++        java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
++
++    public static boolean confirmSend() {
++        load();
++        return confirmSend;
++    }
++
++    public static void setConfirmSend(boolean value) {
++        load();
++        confirmSend = value;
++        put("confirmSend", value);
++    }
++
++    private static int sendKind(TLRPC.Document document) {
++        if (document == null) {
++            return 0;
++        }
++        if (MessageObject.isVoiceDocument(document)) {
++            return R.string.GlassConfirmVoice;
++        }
++        if (MessageObject.isRoundVideoDocument(document)) {
++            return R.string.GlassConfirmRound;
++        }
++        if (MessageObject.isGifDocument(document)) {
++            return R.string.GlassConfirmGif;
++        }
++        if (MessageObject.isStickerDocument(document) || MessageObject.isAnimatedStickerDocument(document, true)) {
++            return R.string.GlassConfirmSticker;
++        }
++        return 0;
++    }
++
++    /**
++     * GlassGram: asks before a sticker, GIF, voice or round video goes out.
++     * @return true when sending waits for the confirmation (it runs {@code send} after "Send").
++     */
++    public static boolean askBeforeSending(SendMessagesHelper.SendMessageParams params, Runnable send) {
++        if (params == null || params.retryMessageObject != null || !confirmSend() || confirmedSends.remove(params)) {
++            return false;
++        }
++        final int kind = sendKind(params.document);
++        if (kind == 0) {
++            return false;
++        }
++        AndroidUtilities.runOnUIThread(() -> {
++            final org.telegram.ui.ActionBar.BaseFragment fragment = org.telegram.ui.LaunchActivity.getLastFragment();
++            if (fragment == null || fragment.getParentActivity() == null) {
++                confirmedSends.add(params);
++                send.run();
++                return;
++            }
++            new org.telegram.ui.ActionBar.AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
++                .setTitle(LocaleController.getString(R.string.GlassConfirmTitle))
++                .setMessage(LocaleController.getString(kind))
++                .setPositiveButton(LocaleController.getString(R.string.Send), (d, w) -> {
++                    confirmedSends.add(params);
++                    send.run();
++                })
++                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
++                .show();
++        });
++        return true;
++    }
++
++    // --- premium badge only on this device / streamer mode ---
++
++    public static boolean selfPremiumBadge() {
++        load();
++        return selfPremiumBadge;
++    }
++
++    public static void setSelfPremiumBadge(boolean value) {
++        load();
++        selfPremiumBadge = value;
++        put("selfPremiumBadge", value);
++    }
++
++    /** Draw the premium star next to the user's own name (purely visual, no premium features). */
++    public static boolean showSelfPremiumBadge(TLRPC.User user) {
++        return user != null && selfPremiumBadge() && UserObject.isUserSelf(user);
++    }
++
++    public static boolean streamerMode() {
++        load();
++        return streamerMode;
++    }
++
++    public static void setStreamerMode(boolean value) {
++        load();
++        streamerMode = value;
++        put("streamerMode", value);
++    }
++
++    /** Streamer mode: the user's own phone number is hidden. */
++    public static String maskPhone(TLRPC.User user, String formatted) {
++        if (user != null && streamerMode() && UserObject.isUserSelf(user)) {
++            return "+• ••• ••• •• ••";
++        }
++        return formatted;
++    }
++
++    // --- export / import ---
++
++    /** All GlassGram switches as JSON (for moving them to another phone). */
++    public static String exportSettings() {
++        final org.json.JSONObject json = new org.json.JSONObject();
++        try {
++            json.put("glassgram", 1);
++            for (java.util.Map.Entry<String, ?> e : prefs().getAll().entrySet()) {
++                json.put(e.getKey(), e.getValue());
++            }
++            json.put("_bubbleRadius", SharedConfig.bubbleRadius);
++            json.put("_fontSize", SharedConfig.fontSize);
++            json.put("_liquidGlass", LiteMode.isEnabledSetting(LiteMode.FLAG_LIQUID_GLASS));
++            json.put("_blur", LiteMode.isEnabledSetting(LiteMode.FLAG_CHAT_BLUR));
++        } catch (Exception e) {
++            FileLog.e(e);
++        }
++        return json.toString();
++    }
++
++    /** @return false when the text is not a GlassGram settings export. */
++    public static boolean importSettings(String text) {
++        try {
++            final org.json.JSONObject json = new org.json.JSONObject(text.trim());
++            if (json.optInt("glassgram") != 1) {
++                return false;
++            }
++            final SharedPreferences.Editor editor = prefs().edit();
++            final java.util.Iterator<String> keys = json.keys();
++            while (keys.hasNext()) {
++                final String key = keys.next();
++                if (key.startsWith("_") || key.equals("glassgram")) {
++                    continue;
++                }
++                final Object value = json.get(key);
++                if (value instanceof Boolean) {
++                    editor.putBoolean(key, (Boolean) value);
++                } else if (value instanceof Integer) {
++                    editor.putInt(key, (Integer) value);
++                } else if (value instanceof Long) {
++                    editor.putInt(key, (int) (long) (Long) value);
++                } else if (value instanceof String) {
++                    editor.putString(key, (String) value);
++                }
++            }
++            editor.apply();
++            if (json.has("_bubbleRadius")) {
++                SharedConfig.bubbleRadius = json.getInt("_bubbleRadius");
++                MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", SharedConfig.bubbleRadius).apply();
++            }
++            if (json.has("_fontSize")) {
++                SharedConfig.fontSize = json.getInt("_fontSize");
++                MessagesController.getGlobalMainSettings().edit().putInt("fons_size", SharedConfig.fontSize).apply();
++            }
++            if (json.has("_liquidGlass")) {
++                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, json.getBoolean("_liquidGlass"));
++            }
++            if (json.has("_blur")) {
++                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, json.getBoolean("_blur"));
++            }
++            loaded = false;
++            load();
++            return true;
++        } catch (Exception e) {
++            FileLog.e(e);
++            return false;
++        }
++    }
++
 +    // --- deleted messages ---
 +
 +    public static boolean saveDeletedMessages() {
@@ -1374,12 +1894,1051 @@ index 0000000..1e68ecc
 +        prefs().edit().clear().apply();
 +    }
 +}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassEditHistory.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassEditHistory.java
+new file mode 100644
+index 0000000..993bc09
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassEditHistory.java
+@@ -0,0 +1,123 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.text.TextUtils;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.telegram.SQLite.SQLiteCursor;
++import org.telegram.tgnet.NativeByteBuffer;
++import org.telegram.tgnet.TLRPC;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.Components.BulletinFactory;
++
++/**
++ * GlassGram: keeps the previous texts of edited messages (read from the local database just before
++ * the edit is stored), shown from the message menu ("Edit history").
++ */
++public final class GlassEditHistory {
++
++    private GlassEditHistory() {
++    }
++
++    private static SharedPreferences prefs() {
++        return ApplicationLoader.applicationContext.getSharedPreferences("glassgram_edits", Context.MODE_PRIVATE);
++    }
++
++    private static String key(int account, long dialogId, int messageId) {
++        return account + "_" + dialogId + "_" + messageId;
++    }
++
++    public static boolean enabled() {
++        return GlassConfig.prefs().getBoolean("editHistory", true);
++    }
++
++    public static void setEnabled(boolean value) {
++        GlassConfig.prefs().edit().putBoolean("editHistory", value).apply();
++    }
++
++    /** Called for an incoming edit, before the new version is written to the database. */
++    public static void recordEdit(int account, TLRPC.Message edited) {
++        if (edited == null || edited.id <= 0 || !enabled()) {
++            return;
++        }
++        final long dialogId = MessageObject.getDialogId(edited);
++        final int messageId = edited.id;
++        final String newText = edited.message == null ? "" : edited.message;
++        final MessagesStorage storage = MessagesStorage.getInstance(account);
++        storage.getStorageQueue().postRunnable(() -> {
++            SQLiteCursor cursor = null;
++            try {
++                cursor = storage.getDatabase().queryFinalized("SELECT data FROM messages_v2 WHERE uid = " + dialogId + " AND mid = " + messageId + " LIMIT 1");
++                if (cursor.next()) {
++                    NativeByteBuffer data = cursor.byteBufferValue(0);
++                    if (data != null) {
++                        TLRPC.Message old = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
++                        data.reuse();
++                        if (old != null) {
++                            final String oldText = old.message == null ? "" : old.message;
++                            if (!TextUtils.equals(oldText, newText) && !TextUtils.isEmpty(oldText)) {
++                                append(account, dialogId, messageId, oldText, old.edit_date != 0 ? old.edit_date : old.date);
++                            }
++                        }
++                    }
++                }
++            } catch (Exception e) {
++                FileLog.e(e);
++            } finally {
++                if (cursor != null) {
++                    cursor.dispose();
++                }
++            }
++        });
++    }
++
++    private static synchronized void append(int account, long dialogId, int messageId, String text, int date) {
++        final String k = key(account, dialogId, messageId);
++        try {
++            final JSONArray versions = new JSONArray(prefs().getString(k, "[]"));
++            final JSONObject version = new JSONObject();
++            version.put("t", text);
++            version.put("d", date);
++            versions.put(version);
++            prefs().edit().putString(k, versions.toString()).apply();
++        } catch (Exception e) {
++            FileLog.e(e);
++        }
++    }
++
++    public static boolean has(MessageObject message) {
++        return message != null && prefs().contains(key(message.currentAccount, message.getDialogId(), message.getId()));
++    }
++
++    public static void show(BaseFragment fragment, MessageObject message) {
++        if (fragment == null || fragment.getParentActivity() == null || message == null) {
++            return;
++        }
++        final StringBuilder sb = new StringBuilder();
++        try {
++            final JSONArray versions = new JSONArray(prefs().getString(key(message.currentAccount, message.getDialogId(), message.getId()), "[]"));
++            for (int i = 0; i < versions.length(); i++) {
++                final JSONObject v = versions.getJSONObject(i);
++                sb.append("🕓 ").append(LocaleController.formatDateAudio(v.optInt("d"), true)).append('\n');
++                sb.append(v.optString("t")).append("\n\n");
++            }
++        } catch (Exception e) {
++            FileLog.e(e);
++        }
++        sb.append("✏️ ").append(LocaleController.getString(R.string.GlassEditCurrent)).append('\n');
++        sb.append(message.messageOwner != null && message.messageOwner.message != null ? message.messageOwner.message : "");
++        final String text = sb.toString();
++        new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
++            .setTitle(LocaleController.getString(R.string.GlassEditHistory))
++            .setMessage(text)
++            .setPositiveButton(LocaleController.getString(R.string.OK), null)
++            .setNeutralButton(LocaleController.getString(R.string.Copy), (d, w) -> {
++                AndroidUtilities.addToClipboard(text);
++                BulletinFactory.of(fragment).createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
++            })
++            .show();
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassFonts.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassFonts.java
+new file mode 100644
+index 0000000..52646e3
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassFonts.java
+@@ -0,0 +1,125 @@
++package org.telegram.messenger;
++
++import android.graphics.Paint;
++import android.graphics.Typeface;
++
++import java.io.File;
++import java.lang.reflect.Field;
++import java.util.Map;
++
++/**
++ * GlassGram: a custom font (.ttf / .otf chosen by the user) for the app's text.
++ */
++public final class GlassFonts {
++
++    private GlassFonts() {
++    }
++
++    private static Typeface regular;
++    private static Typeface bold;
++    private static boolean loaded;
++
++    public static File file() {
++        return new File(ApplicationLoader.applicationContext.getFilesDir(), "glassgram_font.ttf");
++    }
++
++    public static boolean enabled() {
++        return GlassConfig.prefs().getBoolean("customFont", false) && file().exists();
++    }
++
++    public static void setEnabled(boolean value) {
++        GlassConfig.prefs().edit().putBoolean("customFont", value).apply();
++    }
++
++    private static synchronized void load() {
++        if (loaded) {
++            return;
++        }
++        loaded = true;
++        if (!enabled()) {
++            return;
++        }
++        try {
++            regular = Typeface.createFromFile(file());
++            bold = Typeface.create(regular, Typeface.BOLD);
++        } catch (Throwable t) {
++            FileLog.e(t);
++            regular = null;
++            bold = null;
++        }
++    }
++
++    public static Typeface regular() {
++        load();
++        return regular;
++    }
++
++    /** Replacement for one of Telegram's bundled fonts, or null to keep it. */
++    public static Typeface forAsset(String assetPath) {
++        if (assetPath == null || assetPath.contains("mono") || assetPath.contains("emoji")) {
++            return null;
++        }
++        load();
++        if (regular == null) {
++            return null;
++        }
++        final boolean italic = assetPath.contains("italic");
++        final boolean isBold = assetPath.contains("medium") || assetPath.contains("bold");
++        if (isBold && italic) {
++            return Typeface.create(regular, Typeface.BOLD_ITALIC);
++        } else if (isBold) {
++            return bold;
++        } else if (italic) {
++            return Typeface.create(regular, Typeface.ITALIC);
++        }
++        return regular;
++    }
++
++    public static void apply(Paint paint) {
++        final Typeface typeface = regular();
++        if (paint != null && typeface != null) {
++            paint.setTypeface(typeface);
++        }
++    }
++
++    public static void apply(Paint[] paints) {
++        if (paints != null) {
++            for (Paint paint : paints) {
++                apply(paint);
++            }
++        }
++    }
++
++    /** Replaces the default system font for the views that do not set one (best effort, via reflection). */
++    public static void applyGlobally() {
++        final Typeface typeface = regular();
++        if (typeface == null) {
++            return;
++        }
++        replaceStatic("DEFAULT", typeface);
++        replaceStatic("SANS_SERIF", typeface);
++        replaceStatic("DEFAULT_BOLD", bold);
++        try {
++            final Field field = Typeface.class.getDeclaredField("sSystemFontMap");
++            field.setAccessible(true);
++            @SuppressWarnings("unchecked")
++            final Map<String, Typeface> map = (Map<String, Typeface>) field.get(null);
++            if (map != null) {
++                map.put("sans-serif", typeface);
++            }
++        } catch (Throwable ignore) {
++        }
++    }
++
++    private static void replaceStatic(String name, Typeface typeface) {
++        if (typeface == null) {
++            return;
++        }
++        try {
++            final Field field = Typeface.class.getDeclaredField(name);
++            field.setAccessible(true);
++            field.set(null, typeface);
++        } catch (Throwable ignore) {
++        }
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassJsPlugins.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassJsPlugins.java
+new file mode 100644
+index 0000000..a2ee3aa
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassJsPlugins.java
+@@ -0,0 +1,658 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.text.TextUtils;
++
++import org.mozilla.javascript.BaseFunction;
++import org.mozilla.javascript.Function;
++import org.mozilla.javascript.NativeArray;
++import org.mozilla.javascript.Scriptable;
++import org.mozilla.javascript.ScriptableObject;
++import org.mozilla.javascript.Undefined;
++import org.telegram.tgnet.TLRPC;
++import org.telegram.tgnet.tl.TL_update;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.HashMap;
++import java.util.List;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicReference;
++
++/**
++ * GlassGram JavaScript plugins (same format and API as the iOS version), run by Rhino.
++ *
++ * plugin({ id, name, description, version, settings: [...], commands: { ".cmd": function (args, msg) {} },
++ *          onSendMessage: function (msg) {}, onIncomingMessage: function (msg) {} })
++ * GlassGram.log / sendMessage(peerId, text) / setting(key) / storageGet(key) / storageSet(key, value) / httpGet(url, cb)
++ */
++public final class GlassJsPlugins implements GlassPlugins.SettingsSource {
++
++    public static final GlassJsPlugins INSTANCE = new GlassJsPlugins();
++
++    public static class Info {
++        public String id;
++        public String name;
++        public String description;
++        public String version;
++        public boolean enabled;
++        public String error;
++        public boolean hasSettings;
++    }
++
++    private static class Plugin {
++        String id;
++        String name;
++        String description;
++        String version;
++        ScriptableObject scope;
++        Scriptable definition;
++        final ArrayList<GlassPlugins.SettingItem> settings = new ArrayList<>();
++        final HashMap<String, String> defaults = new HashMap<>();
++        String error;
++    }
++
++    private final DispatchQueue queue = new DispatchQueue("glassJsPlugins");
++    private final ArrayList<Plugin> plugins = new ArrayList<>();
++    private final HashMap<String, String> failed = new HashMap<>();
++    private boolean started;
++    private volatile boolean outgoingHooks;
++    private volatile boolean incomingHooks;
++
++    private GlassJsPlugins() {
++    }
++
++    // --- storage ---
++
++    private static SharedPreferences prefs() {
++        return ApplicationLoader.applicationContext.getSharedPreferences("glassgram_js", Context.MODE_PRIVATE);
++    }
++
++    private static File dir() {
++        final File dir = new File(ApplicationLoader.applicationContext.getFilesDir(), "js-plugins");
++        if (!dir.exists()) {
++            dir.mkdirs();
++        }
++        return dir;
++    }
++
++    private static boolean isEnabled(String id) {
++        return prefs().getBoolean("enabled." + id, true);
++    }
++
++    private static String settingValue(Plugin plugin, String key) {
++        final String value = prefs().getString("setting." + plugin.id + "." + key, null);
++        if (value != null) {
++            return value;
++        }
++        final String def = plugin.defaults.get(key);
++        return def == null ? "" : def;
++    }
++
++    // --- running JS on the plugins thread ---
++
++    private interface JsTask<T> {
++        T run(org.mozilla.javascript.Context cx);
++    }
++
++    private static org.mozilla.javascript.Context enter() {
++        final org.mozilla.javascript.Context cx = org.mozilla.javascript.Context.enter();
++        cx.setOptimizationLevel(-1);
++        cx.setLanguageVersion(org.mozilla.javascript.Context.VERSION_ES6);
++        return cx;
++    }
++
++    private <T> T js(JsTask<T> task) {
++        final org.mozilla.javascript.Context cx = enter();
++        try {
++            return task.run(cx);
++        } finally {
++            org.mozilla.javascript.Context.exit();
++        }
++    }
++
++    private boolean onQueue() {
++        return Thread.currentThread() == queue;
++    }
++
++    private <T> T sync(java.util.concurrent.Callable<T> callable, T fallback) {
++        if (onQueue()) {
++            try {
++                return callable.call();
++            } catch (Exception e) {
++                FileLog.e(e);
++                return fallback;
++            }
++        }
++        final AtomicReference<T> result = new AtomicReference<>(fallback);
++        final CountDownLatch latch = new CountDownLatch(1);
++        queue.postRunnable(() -> {
++            try {
++                result.set(callable.call());
++            } catch (Exception e) {
++                FileLog.e(e);
++            } finally {
++                latch.countDown();
++            }
++        });
++        try {
++            if (!latch.await(3, TimeUnit.SECONDS)) {
++                return fallback;
++            }
++        } catch (InterruptedException ignore) {
++        }
++        return result.get();
++    }
++
++    // --- lifecycle ---
++
++    public void start() {
++        queue.postRunnable(this::ensureStarted);
++    }
++
++    private void ensureStarted() {
++        if (started) {
++            return;
++        }
++        started = true;
++        if (!prefs().getBoolean("builtinsInstalled", false)) {
++            prefs().edit().putBoolean("builtinsInstalled", true).putBoolean("enabled.signature", false).apply();
++            try {
++                final String[] names = ApplicationLoader.applicationContext.getAssets().list("glassgram_js");
++                if (names != null) {
++                    for (String name : names) {
++                        try (InputStream in = ApplicationLoader.applicationContext.getAssets().open("glassgram_js/" + name);
++                             FileOutputStream out = new FileOutputStream(new File(dir(), name))) {
++                            final byte[] buffer = new byte[8192];
++                            int n;
++                            while ((n = in.read(buffer)) > 0) {
++                                out.write(buffer, 0, n);
++                            }
++                        }
++                    }
++                }
++            } catch (Exception e) {
++                FileLog.e(e);
++            }
++        }
++        reloadAll();
++    }
++
++    private void reloadAll() {
++        plugins.clear();
++        failed.clear();
++        final File[] files = dir().listFiles((d, name) -> name.endsWith(".js"));
++        if (files != null) {
++            Arrays.sort(files);
++            for (File file : files) {
++                final String fallbackId = file.getName().substring(0, file.getName().length() - 3);
++                try {
++                    final Plugin plugin = load(readFile(file));
++                    plugins.add(plugin);
++                } catch (Exception e) {
++                    failed.put(fallbackId, e.getMessage() == null ? e.toString() : e.getMessage());
++                }
++            }
++        }
++        updateFlags();
++    }
++
++    private static String readFile(File file) throws Exception {
++        try (InputStream in = new FileInputStream(file)) {
++            final ByteArrayOutputStream out = new ByteArrayOutputStream();
++            final byte[] buffer = new byte[8192];
++            int n;
++            while ((n = in.read(buffer)) > 0) {
++                out.write(buffer, 0, n);
++            }
++            return new String(out.toByteArray(), StandardCharsets.UTF_8);
++        }
++    }
++
++    private void updateFlags() {
++        boolean outgoing = false;
++        boolean incoming = false;
++        for (Plugin plugin : plugins) {
++            if (!isEnabled(plugin.id)) {
++                continue;
++            }
++            if (isSet(ScriptableObject.getProperty(plugin.definition, "onSendMessage")) || isSet(ScriptableObject.getProperty(plugin.definition, "commands"))) {
++                outgoing = true;
++            }
++            if (isSet(ScriptableObject.getProperty(plugin.definition, "onIncomingMessage"))) {
++                incoming = true;
++            }
++        }
++        outgoingHooks = outgoing;
++        incomingHooks = incoming;
++    }
++
++    private static boolean isSet(Object value) {
++        return value != null && value != Scriptable.NOT_FOUND && !(value instanceof Undefined);
++    }
++
++    private static String str(Object value) {
++        if (!isSet(value)) {
++            return null;
++        }
++        return org.mozilla.javascript.Context.toString(value);
++    }
++
++    private Plugin load(String source) throws Exception {
++        final Plugin plugin = new Plugin();
++        final Scriptable[] definition = new Scriptable[1];
++        js(cx -> {
++            plugin.scope = cx.initSafeStandardObjects();
++            ScriptableObject.putProperty(plugin.scope, "plugin", new BaseFunction() {
++                @Override
++                public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                    if (args.length > 0 && args[0] instanceof Scriptable) {
++                        definition[0] = (Scriptable) args[0];
++                    }
++                    return Undefined.instance;
++                }
++            });
++            ScriptableObject.putProperty(plugin.scope, "GlassGram", createApi(cx, plugin));
++            cx.evaluateString(plugin.scope, source, "plugin.js", 1, null);
++            return null;
++        });
++        if (definition[0] == null) {
++            throw new Exception("plugin({...}) was not called");
++        }
++        plugin.definition = definition[0];
++        plugin.id = str(ScriptableObject.getProperty(plugin.definition, "id"));
++        if (TextUtils.isEmpty(plugin.id) || !plugin.id.matches("[A-Za-z0-9_\\-]{1,40}")) {
++            throw new Exception("plugin id is missing or invalid");
++        }
++        plugin.name = str(ScriptableObject.getProperty(plugin.definition, "name"));
++        if (plugin.name == null) {
++            plugin.name = plugin.id;
++        }
++        plugin.description = str(ScriptableObject.getProperty(plugin.definition, "description"));
++        plugin.version = str(ScriptableObject.getProperty(plugin.definition, "version"));
++        final Object settings = ScriptableObject.getProperty(plugin.definition, "settings");
++        if (settings instanceof NativeArray) {
++            final NativeArray array = (NativeArray) settings;
++            for (int i = 0; i < array.getLength(); i++) {
++                final Object item = array.get(i, array);
++                if (!(item instanceof Scriptable)) {
++                    continue;
++                }
++                final Scriptable s = (Scriptable) item;
++                final GlassPlugins.SettingItem setting = new GlassPlugins.SettingItem();
++                final String type = str(ScriptableObject.getProperty(s, "type"));
++                setting.key = str(ScriptableObject.getProperty(s, "key"));
++                setting.text = str(ScriptableObject.getProperty(s, "title"));
++                if (setting.text == null) {
++                    setting.text = "";
++                }
++                final Object def = ScriptableObject.getProperty(s, "default");
++                String defValue = "";
++                if (def instanceof Boolean) {
++                    defValue = ((Boolean) def) ? "true" : "false";
++                } else if (isSet(def) && def != null) {
++                    defValue = org.mozilla.javascript.Context.toString(def);
++                }
++                if (setting.key != null) {
++                    plugin.defaults.put(setting.key, defValue);
++                }
++                if ("switch".equals(type)) {
++                    setting.type = GlassPlugins.SettingItem.SWITCH;
++                } else if ("input".equals(type)) {
++                    setting.type = GlassPlugins.SettingItem.INPUT;
++                } else if ("header".equals(type)) {
++                    setting.type = GlassPlugins.SettingItem.HEADER;
++                } else {
++                    setting.type = GlassPlugins.SettingItem.TEXT;
++                }
++                setting.index = plugin.settings.size();
++                plugin.settings.add(setting);
++            }
++        }
++        return plugin;
++    }
++
++    private Scriptable createApi(org.mozilla.javascript.Context cx, Plugin plugin) {
++        final Scriptable api = cx.newObject(plugin.scope);
++        ScriptableObject.putProperty(api, "log", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                FileLog.d("GlassGram plugin " + plugin.id + ": " + (args.length > 0 ? org.mozilla.javascript.Context.toString(args[0]) : ""));
++                return Undefined.instance;
++            }
++        });
++        ScriptableObject.putProperty(api, "sendMessage", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                if (args.length >= 2) {
++                    try {
++                        final long peer = Long.parseLong(org.mozilla.javascript.Context.toString(args[0]));
++                        final String text = org.mozilla.javascript.Context.toString(args[1]);
++                        if (!TextUtils.isEmpty(text)) {
++                            AndroidUtilities.runOnUIThread(() -> {
++                                final SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(text, peer);
++                                pluginSends.add(params);
++                                SendMessagesHelper.getInstance(UserConfig.selectedAccount).sendMessage(params);
++                            });
++                        }
++                    } catch (Exception e) {
++                        FileLog.e(e);
++                    }
++                }
++                return Undefined.instance;
++            }
++        });
++        ScriptableObject.putProperty(api, "setting", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                if (args.length == 0) {
++                    return Undefined.instance;
++                }
++                final String value = settingValue(plugin, org.mozilla.javascript.Context.toString(args[0]));
++                if ("true".equals(value)) {
++                    return Boolean.TRUE;
++                } else if ("false".equals(value)) {
++                    return Boolean.FALSE;
++                }
++                return value;
++            }
++        });
++        ScriptableObject.putProperty(api, "storageGet", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                if (args.length == 0) {
++                    return null;
++                }
++                return prefs().getString("storage." + plugin.id + "." + org.mozilla.javascript.Context.toString(args[0]), null);
++            }
++        });
++        ScriptableObject.putProperty(api, "storageSet", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                if (args.length >= 1) {
++                    final String key = "storage." + plugin.id + "." + org.mozilla.javascript.Context.toString(args[0]);
++                    if (args.length < 2 || !isSet(args[1]) || args[1] == null) {
++                        prefs().edit().remove(key).apply();
++                    } else {
++                        prefs().edit().putString(key, org.mozilla.javascript.Context.toString(args[1])).apply();
++                    }
++                }
++                return Undefined.instance;
++            }
++        });
++        ScriptableObject.putProperty(api, "httpGet", new BaseFunction() {
++            @Override
++            public Object call(org.mozilla.javascript.Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
++                if (args.length < 2 || !(args[1] instanceof Function)) {
++                    return Undefined.instance;
++                }
++                final String url = org.mozilla.javascript.Context.toString(args[0]);
++                final Function callback = (Function) args[1];
++                Utilities.externalNetworkQueue.postRunnable(() -> {
++                    String text = null;
++                    String error = null;
++                    try {
++                        final HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
++                        connection.setConnectTimeout(15000);
++                        connection.setReadTimeout(15000);
++                        connection.setRequestProperty("User-Agent", "GlassGram");
++                        try (InputStream in = connection.getInputStream()) {
++                            final ByteArrayOutputStream out = new ByteArrayOutputStream();
++                            final byte[] buffer = new byte[8192];
++                            int n;
++                            while ((n = in.read(buffer)) > 0 && out.size() < 1024 * 1024) {
++                                out.write(buffer, 0, n);
++                            }
++                            text = new String(out.toByteArray(), StandardCharsets.UTF_8);
++                        }
++                    } catch (Exception e) {
++                        error = e.getMessage() == null ? e.toString() : e.getMessage();
++                    }
++                    final String finalText = text;
++                    final String finalError = error;
++                    queue.postRunnable(() -> js(c -> {
++                        try {
++                            callback.call(c, plugin.scope, plugin.scope, new Object[]{finalText, finalError});
++                        } catch (Exception e) {
++                            plugin.error = e.getMessage();
++                        }
++                        return null;
++                    }));
++                });
++                return Undefined.instance;
++            }
++        });
++        return api;
++    }
++
++    private final java.util.Set<SendMessagesHelper.SendMessageParams> pluginSends =
++        java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
++
++    // --- hooks ---
++
++    /** @return the text to send, or null to cancel sending. */
++    public String transformOutgoing(SendMessagesHelper.SendMessageParams params, String text, long dialogId) {
++        if (!outgoingHooks || TextUtils.isEmpty(text) || pluginSends.remove(params)) {
++            return text;
++        }
++        final boolean isPrivate = DialogObject.isUserDialog(dialogId);
++        return sync(() -> js(cx -> {
++            String current = text;
++            for (Plugin plugin : plugins) {
++                if (!isEnabled(plugin.id)) {
++                    continue;
++                }
++                try {
++                    final Scriptable message = cx.newObject(plugin.scope);
++                    ScriptableObject.putProperty(message, "text", current);
++                    ScriptableObject.putProperty(message, "peerId", String.valueOf(dialogId));
++                    ScriptableObject.putProperty(message, "isPrivate", isPrivate);
++                    final Object commands = ScriptableObject.getProperty(plugin.definition, "commands");
++                    if (commands instanceof Scriptable) {
++                        final String trimmed = current.trim();
++                        final int space = trimmed.indexOf(' ');
++                        final String name = space > 0 ? trimmed.substring(0, space) : trimmed;
++                        final Object command = ScriptableObject.getProperty((Scriptable) commands, name);
++                        if (command instanceof Function) {
++                            final String arguments = space > 0 ? trimmed.substring(space + 1) : "";
++                            final Object result = ((Function) command).call(cx, plugin.scope, plugin.definition, new Object[]{arguments, message});
++                            if (result == null || Boolean.FALSE.equals(result)) {
++                                return null;
++                            } else if (result instanceof CharSequence) {
++                                current = result.toString();
++                                ScriptableObject.putProperty(message, "text", current);
++                            }
++                        }
++                    }
++                    final Object handler = ScriptableObject.getProperty(plugin.definition, "onSendMessage");
++                    if (handler instanceof Function) {
++                        final Object result = ((Function) handler).call(cx, plugin.scope, plugin.definition, new Object[]{message});
++                        if (result == null || Boolean.FALSE.equals(result)) {
++                            return null;
++                        } else if (result instanceof CharSequence) {
++                            current = result.toString();
++                        } else if (result instanceof Scriptable) {
++                            final String value = str(ScriptableObject.getProperty((Scriptable) result, "text"));
++                            if (value != null) {
++                                current = value;
++                            }
++                        }
++                    }
++                } catch (Exception e) {
++                    plugin.error = e.getMessage();
++                }
++            }
++            return current;
++        }), text);
++    }
++
++    public void onUpdate(int account, TLRPC.Update update) {
++        if (!incomingHooks) {
++            return;
++        }
++        final TLRPC.Message message;
++        if (update instanceof TL_update.TL_updateNewMessage) {
++            message = ((TL_update.TL_updateNewMessage) update).message;
++        } else if (update instanceof TL_update.TL_updateNewChannelMessage) {
++            message = ((TL_update.TL_updateNewChannelMessage) update).message;
++        } else {
++            return;
++        }
++        if (message == null || message.out || TextUtils.isEmpty(message.message) || ConnectionsManager_now() - message.date > 120) {
++            return;
++        }
++        final long dialogId = MessageObject.getDialogId(message);
++        final long fromId = MessageObject.getFromChatId(message);
++        final String text = message.message;
++        final int date = message.date;
++        queue.postRunnable(() -> js(cx -> {
++            for (Plugin plugin : plugins) {
++                if (!isEnabled(plugin.id)) {
++                    continue;
++                }
++                final Object handler = ScriptableObject.getProperty(plugin.definition, "onIncomingMessage");
++                if (!(handler instanceof Function)) {
++                    continue;
++                }
++                try {
++                    final Scriptable m = cx.newObject(plugin.scope);
++                    ScriptableObject.putProperty(m, "text", text);
++                    ScriptableObject.putProperty(m, "peerId", String.valueOf(dialogId));
++                    ScriptableObject.putProperty(m, "authorId", String.valueOf(fromId));
++                    ScriptableObject.putProperty(m, "isPrivate", DialogObject.isUserDialog(dialogId));
++                    ScriptableObject.putProperty(m, "date", date);
++                    ((Function) handler).call(cx, plugin.scope, plugin.definition, new Object[]{m});
++                } catch (Exception e) {
++                    plugin.error = e.getMessage();
++                }
++            }
++            return null;
++        }));
++    }
++
++    private static long ConnectionsManager_now() {
++        return System.currentTimeMillis() / 1000;
++    }
++
++    // --- management ---
++
++    public List<Info> list() {
++        return sync(() -> {
++            ensureStarted();
++            final ArrayList<Info> result = new ArrayList<>();
++            for (Plugin plugin : plugins) {
++                final Info info = new Info();
++                info.id = plugin.id;
++                info.name = plugin.name;
++                info.description = plugin.description;
++                info.version = plugin.version;
++                info.enabled = isEnabled(plugin.id);
++                info.error = plugin.error;
++                info.hasSettings = !plugin.settings.isEmpty();
++                result.add(info);
++            }
++            for (java.util.Map.Entry<String, String> e : failed.entrySet()) {
++                final Info info = new Info();
++                info.id = e.getKey();
++                info.name = e.getKey();
++                info.error = e.getValue();
++                result.add(info);
++            }
++            return result;
++        }, new ArrayList<>());
++    }
++
++    public void setEnabled(String id, boolean enabled) {
++        prefs().edit().putBoolean("enabled." + id, enabled).apply();
++        queue.postRunnable(this::updateFlags);
++    }
++
++    /** @return the plugin id. */
++    public String install(String source) throws Exception {
++        final AtomicReference<Exception> error = new AtomicReference<>();
++        final String id = sync(() -> {
++            ensureStarted();
++            try {
++                final Plugin plugin = load(source);
++                try (FileOutputStream out = new FileOutputStream(new File(dir(), plugin.id + ".js"))) {
++                    out.write(source.getBytes(StandardCharsets.UTF_8));
++                }
++                prefs().edit().putBoolean("enabled." + plugin.id, true).apply();
++                reloadAll();
++                return plugin.id;
++            } catch (Exception e) {
++                error.set(e);
++                return null;
++            }
++        }, null);
++        if (id == null) {
++            throw error.get() != null ? error.get() : new Exception("timeout");
++        }
++        return id;
++    }
++
++    public void delete(String id) {
++        sync(() -> {
++            new File(dir(), id + ".js").delete();
++            prefs().edit().remove("enabled." + id).apply();
++            reloadAll();
++            return null;
++        }, null);
++    }
++
++    @Override
++    public List<GlassPlugins.SettingItem> getSettings(String id) {
++        return sync(() -> {
++            final ArrayList<GlassPlugins.SettingItem> result = new ArrayList<>();
++            for (Plugin plugin : plugins) {
++                if (!plugin.id.equals(id)) {
++                    continue;
++                }
++                for (GlassPlugins.SettingItem item : plugin.settings) {
++                    final GlassPlugins.SettingItem copy = new GlassPlugins.SettingItem();
++                    copy.type = item.type;
++                    copy.key = item.key;
++                    copy.text = item.text;
++                    copy.index = item.index;
++                    if (item.key != null) {
++                        final String value = settingValue(plugin, item.key);
++                        copy.value = value;
++                        copy.checked = "true".equals(value);
++                    }
++                    result.add(copy);
++                }
++            }
++            return result;
++        }, new ArrayList<>());
++    }
++
++    @Override
++    public void onSettingChanged(String id, int index, Object value) {
++        sync(() -> {
++            for (Plugin plugin : plugins) {
++                if (plugin.id.equals(id) && index >= 0 && index < plugin.settings.size()) {
++                    final GlassPlugins.SettingItem item = plugin.settings.get(index);
++                    if (item.key != null) {
++                        final String stored = value instanceof Boolean ? (((Boolean) value) ? "true" : "false") : String.valueOf(value);
++                        prefs().edit().putString("setting." + id + "." + item.key, stored).apply();
++                    }
++                }
++            }
++            return null;
++        }, null);
++    }
++
++    @Override
++    public void onSettingClicked(String id, int index) {
++    }
++}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassMessageInfo.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassMessageInfo.java
+new file mode 100644
+index 0000000..36aa224
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassMessageInfo.java
+@@ -0,0 +1,109 @@
++package org.telegram.messenger;
++
++import org.telegram.tgnet.TLRPC;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.Components.BulletinFactory;
++
++import java.text.SimpleDateFormat;
++import java.util.Date;
++import java.util.Locale;
++
++/**
++ * GlassGram: "Message details" from the message menu.
++ */
++public final class GlassMessageInfo {
++
++    private GlassMessageInfo() {
++    }
++
++    private static String date(int unixtime) {
++        return new SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault()).format(new Date(unixtime * 1000L));
++    }
++
++    private static long peerId(TLRPC.Peer peer) {
++        if (peer == null) {
++            return 0;
++        }
++        if (peer.user_id != 0) {
++            return peer.user_id;
++        } else if (peer.chat_id != 0) {
++            return -peer.chat_id;
++        }
++        return -peer.channel_id;
++    }
++
++    public static void showDetails(BaseFragment fragment, MessageObject message) {
++        if (fragment == null || fragment.getParentActivity() == null || message == null || message.messageOwner == null) {
++            return;
++        }
++        final TLRPC.Message m = message.messageOwner;
++        final StringBuilder sb = new StringBuilder();
++        sb.append("ID сообщения: ").append(m.id).append('\n');
++        sb.append("ID чата: ").append(message.getDialogId()).append('\n');
++        final long fromId = message.getFromChatId();
++        if (fromId != 0) {
++            sb.append("ID отправителя: ").append(fromId).append('\n');
++        }
++        sb.append("Отправлено: ").append(date(m.date)).append('\n');
++        if (m.edit_date != 0) {
++            sb.append("Изменено: ").append(date(m.edit_date)).append('\n');
++        }
++        if (m.fwd_from != null) {
++            final long fwdId = peerId(m.fwd_from.from_id);
++            sb.append("Переслано");
++            if (fwdId != 0) {
++                sb.append(" от ID ").append(fwdId);
++            } else if (m.fwd_from.from_name != null) {
++                sb.append(" от ").append(m.fwd_from.from_name);
++            }
++            if (m.fwd_from.date != 0) {
++                sb.append(", оригинал от ").append(date(m.fwd_from.date));
++            }
++            sb.append('\n');
++        }
++        if ((m.flags & TLRPC.MESSAGE_FLAG_HAS_VIEWS) != 0) {
++            sb.append("Просмотры: ").append(m.views).append('\n');
++        }
++        if (m.forwards > 0) {
++            sb.append("Пересылки: ").append(m.forwards).append('\n');
++        }
++        final TLRPC.Document document = message.getDocument();
++        if (document != null) {
++            sb.append('\n');
++            final String name = FileLoader.getDocumentFileName(document);
++            if (name != null && !name.isEmpty()) {
++                sb.append("Файл: ").append(name).append('\n');
++            }
++            sb.append("Тип: ").append(document.mime_type).append('\n');
++            sb.append("Размер: ").append(AndroidUtilities.formatFileSize(document.size)).append('\n');
++            sb.append("DC: ").append(document.dc_id).append('\n');
++            for (TLRPC.DocumentAttribute attribute : document.attributes) {
++                if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
++                    sb.append("Видео: ").append(attribute.w).append('×').append(attribute.h).append(", ").append(AndroidUtilities.formatShortDuration((int) attribute.duration)).append('\n');
++                } else if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
++                    sb.append("Размер картинки: ").append(attribute.w).append('×').append(attribute.h).append('\n');
++                } else if (attribute instanceof TLRPC.TL_documentAttributeAudio) {
++                    sb.append("Длительность: ").append(AndroidUtilities.formatShortDuration((int) attribute.duration)).append('\n');
++                }
++            }
++        } else if (m.media instanceof TLRPC.TL_messageMediaPhoto && m.media.photo != null) {
++            sb.append('\n');
++            final TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(m.media.photo.sizes, AndroidUtilities.getPhotoSize());
++            if (size != null) {
++                sb.append("Фото: ").append(size.w).append('×').append(size.h).append(", ").append(AndroidUtilities.formatFileSize(size.size)).append('\n');
++            }
++            sb.append("DC: ").append(m.media.photo.dc_id).append('\n');
++        }
++        final String text = sb.toString().trim();
++        new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider())
++            .setTitle(LocaleController.getString(R.string.GlassMessageDetails))
++            .setMessage(text)
++            .setPositiveButton(LocaleController.getString(R.string.OK), null)
++            .setNeutralButton(LocaleController.getString(R.string.Copy), (d, w) -> {
++                AndroidUtilities.addToClipboard(text);
++                BulletinFactory.of(fragment).createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
++            })
++            .show();
++    }
++}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassPlugins.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassPlugins.java
 new file mode 100644
-index 0000000..6c9eec8
+index 0000000..77f7236
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassPlugins.java
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,192 @@
 +package org.telegram.messenger;
 +
 +import org.telegram.tgnet.TLObject;
@@ -1428,7 +2987,14 @@ index 0000000..6c9eec8
 +        public int index;
 +    }
 +
-+    public interface Engine {
++    /** Settings screen data of a plugin (Python or JavaScript). */
++    public interface SettingsSource {
++        List<SettingItem> getSettings(String id);
++        void onSettingChanged(String id, int index, Object value);
++        void onSettingClicked(String id, int index);
++    }
++
++    public interface Engine extends SettingsSource {
 +        void start();
 +        List<PluginInfo> list();
 +        void setEnabled(String id, boolean enabled);
@@ -1565,6 +3131,168 @@ index 0000000..6c9eec8
 +        }
 +    }
 +}
+diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/GlassVideoWallpaper.java b/TMessagesProj/src/main/java/org/telegram/messenger/GlassVideoWallpaper.java
+new file mode 100644
+index 0000000..493a201
+--- /dev/null
++++ b/TMessagesProj/src/main/java/org/telegram/messenger/GlassVideoWallpaper.java
+@@ -0,0 +1,156 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.graphics.Matrix;
++import android.graphics.SurfaceTexture;
++import android.media.MediaPlayer;
++import android.view.Surface;
++import android.view.TextureView;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++
++import java.io.File;
++
++/**
++ * GlassGram: a looped, muted video as the chat background (behind the messages, over the regular wallpaper).
++ */
++public final class GlassVideoWallpaper {
++
++    private GlassVideoWallpaper() {
++    }
++
++    public static File file() {
++        return new File(ApplicationLoader.applicationContext.getFilesDir(), "glassgram_wallpaper.mp4");
++    }
++
++    public static boolean enabled() {
++        return GlassConfig.prefs().getBoolean("videoWallpaper", false) && file().exists();
++    }
++
++    public static void setEnabled(boolean value) {
++        GlassConfig.prefs().edit().putBoolean("videoWallpaper", value).apply();
++    }
++
++    public static float dim() {
++        return GlassConfig.prefs().getFloat("videoWallpaperDim", 0.25f);
++    }
++
++    public static void setDim(float value) {
++        GlassConfig.prefs().edit().putFloat("videoWallpaperDim", value).apply();
++    }
++
++    /** Adds the video view right above the wallpaper view of a chat's content view. */
++    public static void attach(ViewGroup contentView, View backgroundView) {
++        if (contentView == null || !enabled()) {
++            return;
++        }
++        for (int i = 0; i < contentView.getChildCount(); i++) {
++            if (contentView.getChildAt(i) instanceof VideoView) {
++                return;
++            }
++        }
++        int index = backgroundView != null ? contentView.indexOfChild(backgroundView) + 1 : 0;
++        if (index < 0) {
++            index = 0;
++        }
++        contentView.addView(new VideoView(contentView.getContext()), index, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++    }
++
++    private static class VideoView extends FrameLayout implements TextureView.SurfaceTextureListener {
++        private final TextureView textureView;
++        private final View dimView;
++        private MediaPlayer player;
++        private Surface surface;
++        private int videoWidth, videoHeight;
++
++        VideoView(Context context) {
++            super(context);
++            textureView = new TextureView(context);
++            textureView.setSurfaceTextureListener(this);
++            addView(textureView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++            dimView = new View(context);
++            dimView.setBackgroundColor(((int) (Math.max(0f, Math.min(0.9f, dim())) * 255) << 24));
++            addView(dimView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++        }
++
++        @Override
++        public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
++            try {
++                surface = new Surface(texture);
++                player = new MediaPlayer();
++                player.setDataSource(file().getAbsolutePath());
++                player.setSurface(surface);
++                player.setLooping(true);
++                player.setVolume(0f, 0f);
++                player.setOnVideoSizeChangedListener((mp, w, h) -> {
++                    videoWidth = w;
++                    videoHeight = h;
++                    updateTransform();
++                });
++                player.setOnPreparedListener(MediaPlayer::start);
++                player.setOnErrorListener((mp, what, extra) -> true);
++                player.prepareAsync();
++            } catch (Exception e) {
++                FileLog.e(e);
++                release();
++            }
++        }
++
++        private void updateTransform() {
++            final int w = textureView.getWidth();
++            final int h = textureView.getHeight();
++            if (w == 0 || h == 0 || videoWidth == 0 || videoHeight == 0) {
++                return;
++            }
++            // center crop
++            final float scale = Math.max(w / (float) videoWidth, h / (float) videoHeight);
++            final float sx = videoWidth * scale / w;
++            final float sy = videoHeight * scale / h;
++            final Matrix matrix = new Matrix();
++            matrix.setScale(sx, sy, w / 2f, h / 2f);
++            textureView.setTransform(matrix);
++        }
++
++        @Override
++        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
++            super.onLayout(changed, left, top, right, bottom);
++            updateTransform();
++        }
++
++        @Override
++        public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
++            updateTransform();
++        }
++
++        @Override
++        public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
++            release();
++            return true;
++        }
++
++        @Override
++        public void onSurfaceTextureUpdated(SurfaceTexture texture) {
++        }
++
++        @Override
++        protected void onDetachedFromWindow() {
++            super.onDetachedFromWindow();
++            release();
++        }
++
++        private void release() {
++            if (player != null) {
++                try {
++                    player.release();
++                } catch (Exception ignore) {
++                }
++                player = null;
++            }
++            if (surface != null) {
++                surface.release();
++                surface = null;
++            }
++        }
++    }
++}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java b/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java
 index 0a60742..6fcc2b9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/ImageReceiver.java
@@ -1663,7 +3391,7 @@ index 37619e6..fb33b32 100644
              onFlagsUpdate(prevValue, value);
          }
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
-index ec76835..f978061 100644
+index ec76835..35e7af1 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java
 @@ -17915,6 +17915,7 @@ public class MessagesController extends BaseController implements NotificationCe
@@ -1674,17 +3402,18 @@ index ec76835..f978061 100644
          if (updates instanceof TLRPC.TL_updates || updates instanceof TLRPC.TL_updatesCombined) {
              boolean hasMessageIdUpdates = false;
              for (int i = 0; i < updates.updates.size(); i++) {
-@@ -18556,6 +18557,9 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18556,6 +18557,10 @@ public class MessagesController extends BaseController implements NotificationCe
  
          for (int c = 0, size3 = updates.size(); c < size3; c++) {
              TLRPC.Update baseUpdate = updates.get(c);
 +            if (GlassPlugins.updateHooks && GlassPlugins.onUpdate(currentAccount, baseUpdate)) {
 +                continue; // GlassGram: dropped by a plugin (on_update_hook)
 +            }
++            GlassJsPlugins.INSTANCE.onUpdate(currentAccount, baseUpdate); // GlassGram: JS onIncomingMessage
              if (BuildVars.LOGS_ENABLED && baseUpdate != null) {
                  FileLog.d("process update " + baseUpdate.getClass().getSimpleName());
              }
-@@ -18894,6 +18898,11 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -18894,6 +18899,11 @@ public class MessagesController extends BaseController implements NotificationCe
                  dialogs_read_outbox_max.put(dialogId, Math.max(value, update.max_id));
              } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                  TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
@@ -1696,7 +3425,7 @@ index ec76835..f978061 100644
                  if (deletedMessages == null) {
                      deletedMessages = new LongSparseArray<>();
                  }
-@@ -19423,6 +19432,11 @@ public class MessagesController extends BaseController implements NotificationCe
+@@ -19423,6 +19433,11 @@ public class MessagesController extends BaseController implements NotificationCe
                  if (BuildVars.LOGS_ENABLED) {
                      FileLog.d(baseUpdate + " channelId = " + update.channel_id);
                  }
@@ -1708,6 +3437,14 @@ index ec76835..f978061 100644
                  if (deletedMessages == null) {
                      deletedMessages = new LongSparseArray<>();
                  }
+@@ -19513,6 +19528,7 @@ public class MessagesController extends BaseController implements NotificationCe
+                         message.out = true;
+                     }
+                 }
++                GlassEditHistory.recordEdit(currentAccount, message); // GlassGram: keep the previous text
+                 if (!message.out) {
+                     long from_id = DialogObject.getPeerDialogId(message.from_id);
+                     if (from_id == clientUserId) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java b/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java
 index 4f18f46..810828e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java
@@ -1721,16 +3458,31 @@ index 4f18f46..810828e 100644
      public static final int messagesRead = totalEvents++;
      public static final int threadMessagesRead = totalEvents++;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-index 55452d3..139dfd6 100644
+index 55452d3..06757ec 100644
 --- a/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/SendMessagesHelper.java
-@@ -4439,6 +4439,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
+@@ -4439,6 +4439,25 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
      }
  
      public void sendMessage(SendMessageParams sendMessageParams) {
++        // GlassGram: optional confirmation before stickers / GIFs / voice
++        if (GlassConfig.askBeforeSending(sendMessageParams, () -> sendMessage(sendMessageParams))) {
++            return;
++        }
 +        // GlassGram: on_send_message_hook of plugins may change the params or cancel sending
 +        if (GlassPlugins.onSendMessage(currentAccount, sendMessageParams)) {
 +            return;
++        }
++        // GlassGram: JavaScript plugins (commands, templates, signature...)
++        if (sendMessageParams.message != null && sendMessageParams.photo == null && sendMessageParams.document == null && sendMessageParams.path == null) {
++            final String glassText = GlassJsPlugins.INSTANCE.transformOutgoing(sendMessageParams, sendMessageParams.message, sendMessageParams.peer);
++            if (glassText == null) {
++                return;
++            }
++            if (!glassText.equals(sendMessageParams.message)) {
++                sendMessageParams.message = glassText;
++                sendMessageParams.entities = null;
++            }
 +        }
          final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                  sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
@@ -1783,7 +3535,7 @@ index ab54ee3..4294236 100644
                      final TLRPC.TL_error finalError = error;
                      Utilities.stageQueue.postRunnable(() -> {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
-index 7fc7292..76c5068 100644
+index 7fc7292..20915cc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java
 @@ -4010,17 +4010,17 @@ public class Theme {
@@ -1827,6 +3579,22 @@ index 7fc7292..76c5068 100644
          } else {
              currentDayTheme = applyingTheme;
          }
+@@ -8004,6 +8007,7 @@ public class Theme {
+         dialogs_tagTextPaint.setTextSize(dp(10));
+         dialogs_searchNamePaint.setTextSize(dp(16));
+         dialogs_searchNameEncryptedPaint.setTextSize(dp(16));
++        org.telegram.messenger.GlassFonts.apply(dialogs_messagePaint); // GlassGram: custom font
+     }
+ 
+     public static void applyDialogsTheme() {
+@@ -8131,6 +8135,7 @@ public class Theme {
+             chat_msgTextPaintTwoEmoji.setTextSize(dp(24 + 14));
+             chat_msgTextPaintThreeEmoji.setTextSize(dp(20 + 10));
+             chat_msgTextPaint.setTextSize(dp(SharedConfig.fontSize));
++            org.telegram.messenger.GlassFonts.apply(chat_msgTextPaint); // GlassGram: custom font
+             chat_msgGameTextPaint.setTextSize(dp(14));
+             chat_msgBotButtonPaint.setTextSize(dp(15));
+             float smallerDp = (2 * SharedConfig.fontSize + 10) / 3f; // 6f + SharedConfig.fontSize / 2f;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
 index 5dc090f..936180e 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
@@ -1893,18 +3661,51 @@ index 5dc090f..936180e 100644
          if (currentMessageObject.scheduled && currentMessageObject.messageOwner.date == 0x7FFFFFFE || currentMessageObject.notime) {
              timeWidth -= dp(8);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index a54b134..b7cbe0a 100644
+index a54b134..ac7da5c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-@@ -164,6 +164,7 @@ import org.telegram.messenger.EmojiData;
+@@ -164,6 +164,11 @@ import org.telegram.messenger.EmojiData;
  import org.telegram.messenger.FactCheckController;
  import org.telegram.messenger.FileLoader;
  import org.telegram.messenger.FileLog;
 +import org.telegram.messenger.GlassDeletedStore;
++import org.telegram.messenger.GlassEditHistory;
++import org.telegram.messenger.GlassVideoWallpaper;
++import org.telegram.messenger.GlassMessageInfo;
++import org.telegram.messenger.GlassConfig;
  import org.telegram.messenger.FlagSecureReason;
  import org.telegram.messenger.HashtagSearchController;
  import org.telegram.messenger.ImageLoader;
-@@ -2904,6 +2905,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -1246,6 +1251,8 @@ public class ChatActivity extends BaseFragment implements
+     public final static int OPTION_DELETE = 1;
+     public final static int OPTION_FORWARD = 2;
+     public final static int OPTION_COPY = 3;
++    public final static int OPTION_GLASS_DETAILS = 4400;
++    public final static int OPTION_GLASS_EDIT_HISTORY = 4401;
+     public final static int OPTION_SAVE_TO_GALLERY = 4;
+     public final static int OPTION_APPLY_LOCALIZATION_OR_THEME = 5;
+     public final static int OPTION_SHARE = 6;
+@@ -2004,6 +2011,19 @@ public class ChatActivity extends BaseFragment implements
+             } else {
+                 return;
+             }
++            // GlassGram: what a double tap does
++            final int glassDoubleTap = GlassConfig.doubleTapAction();
++            if (glassDoubleTap != GlassConfig.DOUBLE_TAP_REACTION) {
++                if (glassDoubleTap == GlassConfig.DOUBLE_TAP_REPLY && messageObject.getId() > 0 && chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
++                    showFieldPanelForReply(messageObject);
++                } else if (glassDoubleTap == GlassConfig.DOUBLE_TAP_COPY && messageObject.messageOwner != null && !TextUtils.isEmpty(messageObject.messageOwner.message)) {
++                    AndroidUtilities.addToClipboard(messageObject.messageOwner.message);
++                    BulletinFactory.of(ChatActivity.this).createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
++                } else if (glassDoubleTap == GlassConfig.DOUBLE_TAP_DETAILS) {
++                    GlassMessageInfo.showDetails(ChatActivity.this, messageObject);
++                }
++                return;
++            }
+             if (messageObject.isSecret() || !messageObject.canSetReaction() || messageObject.isExpiredStory() || messageObject.type == MessageObject.TYPE_JOINED_CHANNEL) {
+                 return;
+             }
+@@ -2904,6 +2924,7 @@ public class ChatActivity extends BaseFragment implements
              .add(NotificationCenter.didLoadSendAsPeers)
              .add(NotificationCenter.closeChatActivity)
              .add(NotificationCenter.messagesDeleted)
@@ -1912,7 +3713,23 @@ index a54b134..b7cbe0a 100644
              .add(NotificationCenter.historyCleared)
              .add(NotificationCenter.messageReceivedByServer)
              .add(NotificationCenter.messageReceivedByAck)
-@@ -23107,6 +23109,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -7017,6 +7038,7 @@ public class ChatActivity extends BaseFragment implements
+         });
+         glassEngine.addScrolledView(chatListView);
+ 
++        GlassVideoWallpaper.attach(contentView, contentView.backgroundView); // GlassGram: video background
+         contentView.addView(chatListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+ 
+         chatActivityFadeView = new ChatActivityFadeView(context);
+@@ -9045,6 +9067,7 @@ public class ChatActivity extends BaseFragment implements
+             });
+         }
+ 
++        org.telegram.messenger.GlassChatLock.protect(this, fragmentView, currentAccount, dialog_id); // GlassGram: locked chats
+         return fragmentView;
+     }
+ 
+@@ -23107,6 +23130,8 @@ public class ChatActivity extends BaseFragment implements
              if (updated && chatAdapter != null) {
                  chatAdapter.notifyDataSetChanged(false);
              }
@@ -1921,6 +3738,39 @@ index a54b134..b7cbe0a 100644
          } else if (id == NotificationCenter.messagesDeleted) {
              boolean scheduled = (Boolean) args[2];
              if (scheduled != (chatMode == MODE_SCHEDULED)) {
+@@ -31916,6 +31941,17 @@ public class ChatActivity extends BaseFragment implements
+                 selectedObject = message;
+                 selectedObjectGroup = groupedMessages;
+                 fillMessageMenu(primaryMessage, icons, items, options);
++                // GlassGram: message details and edit history
++                if (selectedObject != null && selectedObject.getId() > 0 && !selectedObject.isSponsored()) {
++                    items.add(LocaleController.getString(R.string.GlassMessageDetails));
++                    options.add(OPTION_GLASS_DETAILS);
++                    icons.add(R.drawable.msg_info);
++                    if (GlassEditHistory.has(selectedObject)) {
++                        items.add(LocaleController.getString(R.string.GlassEditHistory));
++                        options.add(OPTION_GLASS_EDIT_HISTORY);
++                        icons.add(R.drawable.msg_edit);
++                    }
++                }
+             }
+ 
+             if (selectedObject != null && selectedObject.isHiddenSensitive() && !selectedObject.isMediaSpoilersRevealed) {
+@@ -34293,6 +34329,14 @@ public class ChatActivity extends BaseFragment implements
+         }
+         boolean preserveDim = false;
+         switch (option) {
++            case OPTION_GLASS_DETAILS: {
++                GlassMessageInfo.showDetails(this, selectedObject);
++                break;
++            }
++            case OPTION_GLASS_EDIT_HISTORY: {
++                GlassEditHistory.show(this, selectedObject);
++                break;
++            }
+             case OPTION_RETRY: {
+                 final MessageObject object = selectedObject;
+                 final MessageObject.GroupedMessages group = selectedObjectGroup;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/AvatarDrawable.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/AvatarDrawable.java
 index 5dd8e5f..0871cfc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/AvatarDrawable.java
@@ -1991,10 +3841,10 @@ index e6478ee..37d031a 100644
          } else {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginSettingsActivity.java
 new file mode 100644
-index 0000000..5a0f521
+index 0000000..2eb76c8
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginSettingsActivity.java
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,223 @@
 +package org.telegram.ui;
 +
 +import static org.telegram.messenger.AndroidUtilities.dp;
@@ -2031,11 +3881,17 @@ index 0000000..5a0f521
 +
 +    private final String pluginId;
 +    private final String pluginName;
++    private final GlassPlugins.SettingsSource source;
 +    private List<GlassPlugins.SettingItem> settings = new ArrayList<>();
 +
 +    public GlassPluginSettingsActivity(String pluginId, String pluginName) {
++        this(pluginId, pluginName, GlassPlugins.getEngine());
++    }
++
++    public GlassPluginSettingsActivity(String pluginId, String pluginName, GlassPlugins.SettingsSource source) {
 +        this.pluginId = pluginId;
 +        this.pluginName = pluginName;
++        this.source = source;
 +    }
 +
 +    @Override
@@ -2064,7 +3920,7 @@ index 0000000..5a0f521
 +
 +    private void reload() {
 +        try {
-+            settings = GlassPlugins.getEngine().getSettings(pluginId);
++            settings = source.getSettings(pluginId);
 +        } catch (Throwable t) {
 +            FileLog.e(t);
 +            settings = new ArrayList<>();
@@ -2158,7 +4014,7 @@ index 0000000..5a0f521
 +        if (s == null) {
 +            return;
 +        }
-+        final GlassPlugins.Engine engine = GlassPlugins.getEngine();
++        final GlassPlugins.SettingsSource engine = source;
 +        switch (s.type) {
 +            case GlassPlugins.SettingItem.SWITCH:
 +                engine.onSettingChanged(pluginId, s.index, !s.checked);
@@ -2214,10 +4070,10 @@ index 0000000..5a0f521
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginsActivity.java
 new file mode 100644
-index 0000000..8dd113c
+index 0000000..e89d64f
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/GlassPluginsActivity.java
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,400 @@
 +package org.telegram.ui;
 +
 +import static org.telegram.messenger.LocaleController.formatString;
@@ -2260,9 +4116,12 @@ index 0000000..8dd113c
 +    private static final int ID_ENABLE = 1;
 +    private static final int ID_INSTALL = 2;
 +    private static final int ID_PLUGIN_BASE = 1000;
++    private static final int ID_JS_CLIPBOARD = 3;
++    private static final int ID_JS_BASE = 2000;
 +    private static final int REQUEST_PICK = 4201;
 +
 +    private List<GlassPlugins.PluginInfo> plugins = new ArrayList<>();
++    private List<org.telegram.messenger.GlassJsPlugins.Info> jsPlugins = new ArrayList<>();
 +    private boolean loading;
 +
 +    @Override
@@ -2290,6 +4149,15 @@ index 0000000..8dd113c
 +    }
 +
 +    private void reload() {
++        Utilities.globalQueue.postRunnable(() -> {
++            final List<org.telegram.messenger.GlassJsPlugins.Info> js = org.telegram.messenger.GlassJsPlugins.INSTANCE.list();
++            AndroidUtilities.runOnUIThread(() -> {
++                jsPlugins = js;
++                if (listView != null && listView.adapter != null) {
++                    listView.adapter.update(true);
++                }
++            });
++        });
 +        if (!GlassPlugins.isAvailable() || !GlassConfig.pluginsEnabled()) {
 +            return;
 +        }
@@ -2308,6 +4176,17 @@ index 0000000..8dd113c
 +
 +    @Override
 +    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
++        // JavaScript plugins (same as on iOS)
++        items.add(UItem.asHeader(getString(R.string.GlassJsPlugins)));
++        for (int i = 0; i < jsPlugins.size(); i++) {
++            final org.telegram.messenger.GlassJsPlugins.Info p = jsPlugins.get(i);
++            final String sub = p.error != null ? getString(R.string.GlassPluginError) + ": " + firstLine(p.error) : (TextUtils.isEmpty(p.description) ? ("v" + p.version) : p.description);
++            items.add(UItem.asButtonCheck(ID_JS_BASE + i, p.name, sub).setChecked(p.enabled));
++        }
++        items.add(UItem.asButton(ID_JS_CLIPBOARD, R.drawable.msg_copy, getString(R.string.GlassJsInstallClipboard)).accent());
++        items.add(UItem.asShadow(getString(R.string.GlassJsInfo)));
++
++        items.add(UItem.asHeader(getString(R.string.GlassPythonPlugins)));
 +        items.add(UItem.asCheck(ID_ENABLE, getString(R.string.GlassPluginsEnable)).setChecked(GlassConfig.pluginsEnabled()));
 +        items.add(UItem.asShadow(getString(R.string.GlassPluginsWarning)));
 +        if (!GlassPlugins.isAvailable()) {
@@ -2370,6 +4249,18 @@ index 0000000..8dd113c
 +            } catch (Exception e) {
 +                FileLog.e(e);
 +            }
++        } else if (item.id == ID_JS_CLIPBOARD) {
++            final android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
++            String text = null;
++            if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null && clipboard.getPrimaryClip().getItemCount() > 0) {
++                final CharSequence clip = clipboard.getPrimaryClip().getItemAt(0).getText();
++                text = clip == null ? null : clip.toString();
++            }
++            installJs(this, text, this::reload);
++        } else if (item.id >= ID_JS_BASE && item.id - ID_JS_BASE < jsPlugins.size()) {
++            final org.telegram.messenger.GlassJsPlugins.Info p = jsPlugins.get(item.id - ID_JS_BASE);
++            org.telegram.messenger.GlassJsPlugins.INSTANCE.setEnabled(p.id, !p.enabled);
++            reload();
 +        } else if (item.id >= ID_PLUGIN_BASE && item.id - ID_PLUGIN_BASE < plugins.size()) {
 +            final GlassPlugins.PluginInfo p = plugins.get(item.id - ID_PLUGIN_BASE);
 +            final boolean enable = !p.enabled;
@@ -2386,6 +4277,28 @@ index 0000000..8dd113c
 +
 +    @Override
 +    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
++        if (item.id >= ID_JS_BASE && item.id - ID_JS_BASE < jsPlugins.size()) {
++            final org.telegram.messenger.GlassJsPlugins.Info p = jsPlugins.get(item.id - ID_JS_BASE);
++            final ArrayList<CharSequence> options = new ArrayList<>();
++            if (p.hasSettings) {
++                options.add(getString(R.string.GlassPluginSettings));
++            }
++            options.add(getString(R.string.GlassPluginDelete));
++            new AlertDialog.Builder(getContext(), getResourceProvider())
++                .setTitle(p.name)
++                .setItems(options.toArray(new CharSequence[0]), (d, which) -> {
++                    if (p.hasSettings && which == 0) {
++                        presentFragment(new GlassPluginSettingsActivity(p.id, p.name, org.telegram.messenger.GlassJsPlugins.INSTANCE));
++                    } else {
++                        Utilities.globalQueue.postRunnable(() -> {
++                            org.telegram.messenger.GlassJsPlugins.INSTANCE.delete(p.id);
++                            reload();
++                        });
++                    }
++                })
++                .show();
++            return true;
++        }
 +        if (item.id < ID_PLUGIN_BASE || item.id - ID_PLUGIN_BASE >= plugins.size()) {
 +            return false;
 +        }
@@ -2476,8 +4389,48 @@ index 0000000..8dd113c
 +        });
 +    }
 +
++    /** Installs a JavaScript plugin from its source. */
++    public static void installJs(BaseFragment fragment, String source, Runnable after) {
++        Utilities.globalQueue.postRunnable(() -> {
++            String id = null;
++            String error = null;
++            if (TextUtils.isEmpty(source) || !source.contains("plugin(")) {
++                error = getString(R.string.GlassJsNoSource);
++            } else {
++                try {
++                    id = org.telegram.messenger.GlassJsPlugins.INSTANCE.install(source);
++                } catch (Exception e) {
++                    error = e.getMessage();
++                }
++            }
++            final String finalId = id;
++            final String finalError = error;
++            AndroidUtilities.runOnUIThread(() -> {
++                final BulletinFactory factory = fragment != null ? BulletinFactory.of(fragment) : BulletinFactory.global();
++                if (finalId != null) {
++                    factory.createSimpleBulletin(R.raw.contact_check, formatString(R.string.GlassPluginInstalled, finalId)).show();
++                } else {
++                    factory.createErrorBulletin(getString(R.string.GlassPluginInstallFailed) + (finalError != null ? ": " + finalError : "")).show();
++                }
++                if (after != null) {
++                    after.run();
++                }
++            });
++        });
++    }
++
 +    /** Installs a plugin file on a background thread and shows the result. */
 +    public static void installFile(BaseFragment fragment, File file, Runnable after) {
++        if (file != null && file.length() < 512 * 1024) {
++            try {
++                final String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
++                if (text.contains("plugin({") && !text.contains("BasePlugin")) {
++                    installJs(fragment, text, after);
++                    return;
++                }
++            } catch (Exception ignore) {
++            }
++        }
 +        Utilities.globalQueue.postRunnable(() -> {
 +            String id = null;
 +            String error = null;
@@ -2523,10 +4476,10 @@ index 0000000..8dd113c
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/GlassSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/GlassSettingsActivity.java
 new file mode 100644
-index 0000000..c05f5b4
+index 0000000..91cd6ca
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/GlassSettingsActivity.java
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,585 @@
 +package org.telegram.ui;
 +
 +import static org.telegram.messenger.LocaleController.formatString;
@@ -2577,6 +4530,21 @@ index 0000000..c05f5b4
 +    private static final int ID_CLEAR_DELETED = 32;
 +    private static final int ID_PLUGINS = 40;
 +    private static final int ID_RESTART = 41;
++    private static final int ID_CONFIRM_SEND = 50;
++    private static final int ID_SELF_PREMIUM = 51;
++    private static final int ID_STREAMER = 52;
++    private static final int ID_THREE_LINES = 53;
++    private static final int ID_CUSTOM_ACCENT = 54;
++    private static final int ID_EXPORT = 55;
++    private static final int ID_IMPORT = 56;
++    private static final int ID_EDIT_HISTORY = 57;
++    private static final int ID_VIDEO_WALLPAPER = 58;
++    private static final int ID_VIDEO_PICK = 59;
++    private static final int ID_FONT = 60;
++    private static final int ID_FONT_PICK = 61;
++    private static final int REQUEST_VIDEO = 4210;
++    private static final int REQUEST_FONT = 4211;
++    private static final int ID_DOUBLE_TAP_BASE = 300;
 +    private static final int ID_STYLE_BASE = 100;
 +
 +    /** Style presets: theme key + accent id (GlassGram accents of "Dark Blue" are added in Theme.java). */
@@ -2689,6 +4657,7 @@ index 0000000..c05f5b4
 +        for (int i = 0; i < STYLE_ACCENTS.length; i++) {
 +            items.add(UItem.asRadio(ID_STYLE_BASE + i, getString(STYLE_NAMES[i])).setChecked(i == preset));
 +        }
++        items.add(UItem.asButton(ID_CUSTOM_ACCENT, R.drawable.msg_palette, getString(R.string.GlassCustomAccent)).accent());
 +        items.add(UItem.asShadow(getString(R.string.GlassStyleInfo)));
 +
 +        // appearance
@@ -2707,12 +4676,46 @@ index 0000000..c05f5b4
 +        items.add(UItem.asSlideView(toStrings(FONT_SIZES), nearest(FONT_SIZES, SharedConfig.fontSize), this::setFontSize));
 +        items.add(UItem.asShadow(getString(R.string.GlassAppearanceInfo)));
 +
++        // background and font
++        items.add(UItem.asHeader(getString(R.string.GlassSectionMedia)));
++        final boolean hasVideo = org.telegram.messenger.GlassVideoWallpaper.file().exists();
++        if (hasVideo) {
++            items.add(UItem.asCheck(ID_VIDEO_WALLPAPER, getString(R.string.GlassVideoWallpaper)).setChecked(org.telegram.messenger.GlassVideoWallpaper.enabled()));
++        }
++        items.add(UItem.asButton(ID_VIDEO_PICK, R.drawable.msg_video, getString(R.string.GlassVideoWallpaperPick)));
++        if (hasVideo) {
++            items.add(UItem.asHeader(getString(R.string.GlassVideoDim)));
++            final float[] dims = {0f, 0.15f, 0.3f, 0.45f, 0.6f};
++            int dimIndex = 0;
++            for (int i = 1; i < dims.length; i++) {
++                if (Math.abs(dims[i] - org.telegram.messenger.GlassVideoWallpaper.dim()) < Math.abs(dims[dimIndex] - org.telegram.messenger.GlassVideoWallpaper.dim())) {
++                    dimIndex = i;
++                }
++            }
++            items.add(UItem.asSlideView(new String[]{"0%", "15%", "30%", "45%", "60%"}, dimIndex, v -> {
++                org.telegram.messenger.GlassVideoWallpaper.setDim(dims[Math.max(0, Math.min(dims.length - 1, v))]);
++            }));
++        }
++        final boolean hasFont = org.telegram.messenger.GlassFonts.file().exists();
++        if (hasFont) {
++            items.add(UItem.asCheck(ID_FONT, getString(R.string.GlassCustomFont)).setChecked(org.telegram.messenger.GlassFonts.enabled()));
++        }
++        items.add(UItem.asButton(ID_FONT_PICK, R.drawable.msg_text_outlined, getString(R.string.GlassCustomFontPick)));
++        items.add(UItem.asShadow(getString(R.string.GlassMediaInfo)));
++
 +        // interface
 +        items.add(UItem.asHeader(getString(R.string.GlassSectionInterface)));
 +        items.add(UItem.asCheck(ID_HIDE_STORIES, getString(R.string.GlassHideStories)).setChecked(GlassConfig.hideStories()));
 +        items.add(UItem.asCheck(ID_HIDE_PREMIUM, getString(R.string.GlassHidePremium)).setChecked(GlassConfig.hidePremium()));
 +        items.add(UItem.asCheck(ID_TIME_SECONDS, getString(R.string.GlassTimeSeconds)).setChecked(GlassConfig.timeSeconds()));
-+        items.add(UItem.asShadow(null));
++        items.add(UItem.asCheck(ID_THREE_LINES, getString(R.string.GlassThreeLines)).setChecked(SharedConfig.useThreeLinesLayout));
++        items.add(UItem.asCheck(ID_CONFIRM_SEND, getString(R.string.GlassConfirmSend)).setChecked(GlassConfig.confirmSend()));
++        items.add(UItem.asShadow(getString(R.string.GlassInterfaceInfo)));
++
++        items.add(UItem.asHeader(getString(R.string.GlassSectionProfile)));
++        items.add(UItem.asButtonCheck(ID_SELF_PREMIUM, getString(R.string.GlassSelfPremium), getString(R.string.GlassSelfPremiumInfo)).setChecked(GlassConfig.selfPremiumBadge()));
++        items.add(UItem.asButtonCheck(ID_STREAMER, getString(R.string.GlassStreamer), getString(R.string.GlassStreamerInfo)).setChecked(GlassConfig.streamerMode()));
++        items.add(UItem.asShadow(getString(R.string.GlassProfileInfo)));
 +
 +        // ghost mode
 +        items.add(UItem.asHeader(getString(R.string.GlassSectionGhost)));
@@ -2722,8 +4725,17 @@ index 0000000..c05f5b4
 +        items.add(UItem.asCheck(ID_GHOST_TYPING, getString(R.string.GlassGhostTyping)).setChecked(GlassConfig.ghostTyping()));
 +        items.add(UItem.asShadow(getString(R.string.GlassGhostInfo)));
 +
++        // double tap
++        items.add(UItem.asHeader(getString(R.string.GlassDoubleTap)));
++        final int[] doubleTapNames = {R.string.GlassDoubleTapReaction, R.string.GlassDoubleTapReply, R.string.GlassDoubleTapCopy, R.string.GlassDoubleTapDetails, R.string.GlassDoubleTapNothing};
++        for (int i = 0; i < doubleTapNames.length; i++) {
++            items.add(UItem.asRadio(ID_DOUBLE_TAP_BASE + i, getString(doubleTapNames[i])).setChecked(GlassConfig.doubleTapAction() == i));
++        }
++        items.add(UItem.asShadow(null));
++
 +        // deleted messages
 +        items.add(UItem.asHeader(getString(R.string.GlassSectionMessages)));
++        items.add(UItem.asCheck(ID_EDIT_HISTORY, getString(R.string.GlassEditHistorySwitch)).setChecked(org.telegram.messenger.GlassEditHistory.enabled()));
 +        items.add(UItem.asCheck(ID_SAVE_DELETED, getString(R.string.GlassSaveDeleted)).setChecked(GlassConfig.saveDeletedMessages()));
 +        items.add(UItem.asCheck(ID_MARK_DELETED, getString(R.string.GlassMarkDeleted)).setChecked(GlassConfig.markDeletedMessages()).setEnabled(GlassConfig.saveDeletedMessages()));
 +        final int count = GlassDeletedStore.count();
@@ -2736,6 +4748,11 @@ index 0000000..c05f5b4
 +        items.add(UItem.asHeader(getString(R.string.GlassSectionPlugins)));
 +        items.add(UItem.asButton(ID_PLUGINS, R.drawable.msg_bots, getString(R.string.GlassPlugins)));
 +        items.add(UItem.asShadow(getString(R.string.GlassPluginsInfo)));
++
++        items.add(UItem.asHeader(getString(R.string.GlassSectionBackup)));
++        items.add(UItem.asButton(ID_EXPORT, R.drawable.msg_saved, getString(R.string.GlassExport)));
++        items.add(UItem.asButton(ID_IMPORT, R.drawable.msg_download, getString(R.string.GlassImport)));
++        items.add(UItem.asShadow(getString(R.string.GlassBackupInfo)));
 +
 +        if (needRestart) {
 +            items.add(UItem.asButton(ID_RESTART, R.drawable.msg_retry, getString(R.string.GlassRestart)).accent());
@@ -2817,6 +4834,72 @@ index 0000000..c05f5b4
 +            case ID_TIME_SECONDS:
 +                GlassConfig.setTimeSeconds(!GlassConfig.timeSeconds());
 +                break;
++            case ID_THREE_LINES:
++                SharedConfig.setUseThreeLinesLayout(!SharedConfig.useThreeLinesLayout);
++                break;
++            case ID_VIDEO_WALLPAPER:
++                org.telegram.messenger.GlassVideoWallpaper.setEnabled(!org.telegram.messenger.GlassVideoWallpaper.enabled());
++                break;
++            case ID_FONT:
++                org.telegram.messenger.GlassFonts.setEnabled(!org.telegram.messenger.GlassFonts.enabled());
++                needRestart = true;
++                break;
++            case ID_VIDEO_PICK:
++            case ID_FONT_PICK: {
++                final Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
++                intent.setType(id == ID_VIDEO_PICK ? "video/*" : "*/*");
++                intent.addCategory(Intent.CATEGORY_OPENABLE);
++                try {
++                    startActivityForResult(intent, id == ID_VIDEO_PICK ? REQUEST_VIDEO : REQUEST_FONT);
++                } catch (Exception e) {
++                    org.telegram.messenger.FileLog.e(e);
++                }
++                return;
++            }
++            case ID_EDIT_HISTORY:
++                org.telegram.messenger.GlassEditHistory.setEnabled(!org.telegram.messenger.GlassEditHistory.enabled());
++                break;
++            case ID_CONFIRM_SEND:
++                GlassConfig.setConfirmSend(!GlassConfig.confirmSend());
++                break;
++            case ID_SELF_PREMIUM:
++                GlassConfig.setSelfPremiumBadge(!GlassConfig.selfPremiumBadge());
++                needRestart = true;
++                break;
++            case ID_STREAMER:
++                GlassConfig.setStreamerMode(!GlassConfig.streamerMode());
++                needRestart = true;
++                break;
++            case ID_CUSTOM_ACCENT: {
++                final Theme.ThemeInfo theme = Theme.getActiveTheme();
++                if (theme != null) {
++                    presentFragment(new ThemePreviewActivity(theme, false, ThemePreviewActivity.SCREEN_TYPE_ACCENT_COLOR, false, theme.isDark()));
++                }
++                return;
++            }
++            case ID_EXPORT: {
++                final String json = GlassConfig.exportSettings();
++                AndroidUtilities.addToClipboard(json);
++                final long selfId = getUserConfig().getClientUserId();
++                getSendMessagesHelper().sendMessage(org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(json, selfId));
++                BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.GlassExported)).show();
++                return;
++            }
++            case ID_IMPORT: {
++                final android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
++                String text = null;
++                if (clipboard != null && clipboard.hasPrimaryClip() && clipboard.getPrimaryClip() != null && clipboard.getPrimaryClip().getItemCount() > 0) {
++                    final CharSequence clip = clipboard.getPrimaryClip().getItemAt(0).getText();
++                    text = clip == null ? null : clip.toString();
++                }
++                if (text != null && GlassConfig.importSettings(text)) {
++                    needRestart = true;
++                    BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.GlassImported)).show();
++                } else {
++                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.GlassImportFailed)).show();
++                }
++                break;
++            }
 +            case ID_GHOST_READ:
 +                GlassConfig.setGhostRead(!GlassConfig.ghostRead());
 +                break;
@@ -2859,6 +4942,8 @@ index 0000000..c05f5b4
 +            default:
 +                if (id >= ID_STYLE_BASE && id < ID_STYLE_BASE + STYLE_ACCENTS.length) {
 +                    applyStyle(id - ID_STYLE_BASE, view);
++                } else if (id >= ID_DOUBLE_TAP_BASE && id < ID_DOUBLE_TAP_BASE + 5) {
++                    GlassConfig.setDoubleTapAction(id - ID_DOUBLE_TAP_BASE);
 +                }
 +                break;
 +        }
@@ -2908,6 +4993,62 @@ index 0000000..c05f5b4
 +        listView.adapter.update(true);
 +    }
 +
++    @Override
++    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
++        if ((requestCode != REQUEST_VIDEO && requestCode != REQUEST_FONT) || resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
++            return;
++        }
++        final android.net.Uri uri = data.getData();
++        final boolean video = requestCode == REQUEST_VIDEO;
++        final java.io.File target = video ? org.telegram.messenger.GlassVideoWallpaper.file() : org.telegram.messenger.GlassFonts.file();
++        final long limit = video ? 200L * 1024 * 1024 : 30L * 1024 * 1024;
++        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
++            boolean ok = false;
++            boolean tooLarge = false;
++            final java.io.File tmp = new java.io.File(target.getAbsolutePath() + ".tmp");
++            try (java.io.InputStream in = ApplicationLoader.applicationContext.getContentResolver().openInputStream(uri);
++                 java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
++                final byte[] buffer = new byte[65536];
++                long total = 0;
++                int n;
++                while ((n = in.read(buffer)) > 0) {
++                    total += n;
++                    if (total > limit) {
++                        tooLarge = true;
++                        break;
++                    }
++                    out.write(buffer, 0, n);
++                }
++                ok = !tooLarge;
++            } catch (Exception e) {
++                org.telegram.messenger.FileLog.e(e);
++            }
++            if (ok) {
++                ok = tmp.renameTo(target) || (target.delete() && tmp.renameTo(target));
++            } else {
++                tmp.delete();
++            }
++            final boolean finalOk = ok;
++            final boolean finalTooLarge = tooLarge;
++            AndroidUtilities.runOnUIThread(() -> {
++                if (finalOk) {
++                    if (video) {
++                        org.telegram.messenger.GlassVideoWallpaper.setEnabled(true);
++                    } else {
++                        org.telegram.messenger.GlassFonts.setEnabled(true);
++                    }
++                    needRestart = true;
++                    BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.GlassFileSaved)).show();
++                } else {
++                    BulletinFactory.of(this).createErrorBulletin(getString(finalTooLarge ? R.string.GlassFileTooLarge : R.string.GlassPluginInstallFailed)).show();
++                }
++                if (listView != null) {
++                    listView.adapter.update(true);
++                }
++            });
++        });
++    }
++
 +    public static void restartApp() {
 +        final Context context = ApplicationLoader.applicationContext;
 +        final Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
@@ -2924,8 +5065,95 @@ index 0000000..c05f5b4
 +        return false;
 +    }
 +}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+index 9656eba..28433bb 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+@@ -147,6 +147,7 @@ import org.telegram.messenger.DocumentObject;
+ import org.telegram.messenger.Emoji;
+ import org.telegram.messenger.FileLoader;
+ import org.telegram.messenger.FileLog;
++import org.telegram.messenger.GlassConfig;
+ import org.telegram.messenger.FlagSecureReason;
+ import org.telegram.messenger.ImageLoader;
+ import org.telegram.messenger.ImageLocation;
+@@ -614,6 +615,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+     private final static int enable_no_forwards = 46;
+     private final static int disable_no_forwards = 47;
+     private final static int send_money = 48;
++    private final static int glass_copy_id = 4300;
++    private final static int glass_lock_chat = 4301;
+ 
+     private Rect rect = new Rect();
+ 
+@@ -2574,6 +2577,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                     args.putLong("user_id", user.id);
+                     args.putBoolean("addContact", true);
+                     openAddToContact(user, args);
++                } else if (id == glass_lock_chat) {
++                    final long glassDialogId = userId != 0 ? userId : -chatId;
++                    final boolean locked = org.telegram.messenger.GlassChatLock.isLocked(currentAccount, glassDialogId);
++                    if (!org.telegram.messenger.GlassChatLock.canLock(getParentActivity())) {
++                        BulletinFactory.of(ProfileActivity.this).createErrorBulletin(LocaleController.getString(R.string.GlassLockNoScreenLock)).show();
++                    } else {
++                        org.telegram.messenger.GlassChatLock.authenticate(LocaleController.getString(locked ? R.string.GlassUnlockChat : R.string.GlassLockChat), ok -> {
++                            if (ok) {
++                                org.telegram.messenger.GlassChatLock.setLocked(currentAccount, glassDialogId, !locked);
++                                BulletinFactory.of(ProfileActivity.this).createSimpleBulletin(R.raw.contact_check, LocaleController.getString(locked ? R.string.GlassChatUnlocked : R.string.GlassChatLocked)).show();
++                                createActionBarMenu(false);
++                            }
++                        });
++                    }
++                } else if (id == glass_copy_id) {
++                    final long glassProfileId = userId != 0 ? userId : chatId;
++                    AndroidUtilities.addToClipboard(String.valueOf(glassProfileId));
++                    BulletinFactory.of(ProfileActivity.this).createCopyBulletin(LocaleController.getString(R.string.GlassIdCopied)).show();
+                 } else if (id == share_contact) {
+                     Bundle args = new Bundle();
+                     args.putBoolean("onlySelect", true);
+@@ -11790,7 +11811,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                     rightIconIsStatus = true;
+                     nameTextView.setRightDrawable(getEmojiStatusDrawable(user.emoji_status, true, true));
+                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
+-                } else if (getMessagesController().isPremiumUser(user)) {
++                } else if (getMessagesController().isPremiumUser(user) || GlassConfig.showSelfPremiumBadge(user)) {
+                     rightIconIsPremium = true;
+                     nameTextView.setRightDrawable(getEmojiStatusDrawable(null, true, true));
+                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
+@@ -12306,6 +12327,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+         Context context = actionBar.getContext();
+         otherItem.removeAllSubItems();
+         animatingItem = null;
++        // GlassGram: copy the user / chat id
++        final long glassProfileId = userId != 0 ? userId : chatId;
++        if (glassProfileId != 0) {
++            otherItem.addSubItem(glass_copy_id, R.drawable.msg_copy, "ID: " + glassProfileId);
++            final long glassDialogId = userId != 0 ? userId : -chatId;
++            otherItem.addSubItem(glass_lock_chat, R.drawable.msg_secret, LocaleController.getString(org.telegram.messenger.GlassChatLock.isLocked(currentAccount, glassDialogId) ? R.string.GlassUnlockChat : R.string.GlassLockChat));
++        }
+ 
+         editItemVisible = false;
+         callItemVisible = false;
+@@ -13661,7 +13689,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                             text = PhoneFormat.getInstance().format("+" + vcardPhone);
+                             phoneNumber = vcardPhone;
+                         } else if (user != null && !TextUtils.isEmpty(user.phone)) {
+-                            text = PhoneFormat.getInstance().format("+" + user.phone);
++                            text = GlassConfig.maskPhone(user, PhoneFormat.getInstance().format("+" + user.phone));
+                             phoneNumber = user.phone;
+                         } else {
+                             text = LocaleController.getString(R.string.PhoneHidden);
+@@ -13755,7 +13783,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+                         TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
+                         String value;
+                         if (user != null && user.phone != null && user.phone.length() != 0) {
+-                            value = PhoneFormat.getInstance().format("+" + user.phone);
++                            value = GlassConfig.maskPhone(user, PhoneFormat.getInstance().format("+" + user.phone));
+                         } else {
+                             value = LocaleController.getString(R.string.NumberUnknown);
+                         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
-index e2b917b..0fb4fca 100644
+index e2b917b..b889812 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java
 @@ -71,6 +71,7 @@ import org.telegram.messenger.ChatThemeController;
@@ -2936,6 +5164,15 @@ index e2b917b..0fb4fca 100644
  import org.telegram.messenger.ImageLoader;
  import org.telegram.messenger.ImageLocation;
  import org.telegram.messenger.LocaleController;
+@@ -530,7 +531,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+         titleView.setText(UserObject.getUserName(user));
+         final StringBuilder sb = new StringBuilder();
+         if (user != null) {
+-            sb.append(PhoneFormat.getInstance().format("+" + user.phone));
++            sb.append(GlassConfig.maskPhone(user, PhoneFormat.getInstance().format("+" + user.phone)));
+         }
+         final String username = UserObject.getPublicUsername(user);
+         if (username != null) {
 @@ -795,6 +796,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
              items.add(UItem.asShadow(null));
          }
@@ -2970,6 +5207,15 @@ index e2b917b..0fb4fca 100644
              case 1:
                  presentSettingFragment(new UserInfoActivity());
                  break;
+@@ -1214,7 +1222,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
+             emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
+             if (emojiStatusId != null) {
+                 emojiStatusDrawable.set(emojiStatusId, false);
+-            } else if (user != null && user.premium) {
++            } else if (user != null && (user.premium || GlassConfig.showSelfPremiumBadge(user))) {
+                 emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
+             } else {
+                 emojiStatusDrawable.set((Drawable) null, false);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesUtilities.java b/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesUtilities.java
 index 55a1192..36b3f09 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Stories/StoriesUtilities.java
@@ -3290,7 +5536,7 @@ index d468344..111b798 100644
      <string name="LanguageName">Українська</string>
      <string name="English">Англійська</string>
 diff --git a/TMessagesProj/src/main/res/values/strings.xml b/TMessagesProj/src/main/res/values/strings.xml
-index e4f8cf6..f1dbf3f 100644
+index e4f8cf6..ce734b9 100644
 --- a/TMessagesProj/src/main/res/values/strings.xml
 +++ b/TMessagesProj/src/main/res/values/strings.xml
 @@ -1,6 +1,6 @@
@@ -3301,7 +5547,7 @@ index e4f8cf6..f1dbf3f 100644
      <string name="AppNameBeta">Telegram Beta</string>
      <string name="LanguageName">English</string>
      <string name="English">English</string>
-@@ -11679,4 +11679,106 @@
+@@ -11679,4 +11679,161 @@
      <string name="FpnvConsentSimSlot">SIM Slot</string>
      <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
      <string name="FpnvConsentPhoneNumber">Phone Number</string>
@@ -3407,6 +5653,61 @@ index e4f8cf6..f1dbf3f 100644
 +    <string name="GlassGhostOnline">Всегда «не в сети»</string>
 +    <string name="GlassGhostTyping">Не показывать «печатает…»</string>
 +    <string name="GlassGhostInfo">Собеседники не увидят, что вы прочитали сообщения или посмотрели истории. Счётчики непрочитанного могут вернуться после перезапуска.</string>
++    <string name="GlassConfirmTitle">Отправить?</string>
++    <string name="GlassConfirmSticker">Отправить этот стикер?</string>
++    <string name="GlassConfirmGif">Отправить эту GIF?</string>
++    <string name="GlassConfirmVoice">Отправить голосовое сообщение?</string>
++    <string name="GlassConfirmRound">Отправить видеосообщение?</string>
++    <string name="GlassConfirmSend">Спрашивать перед отправкой стикеров, GIF и голосовых</string>
++    <string name="GlassThreeLines">Расширенный список чатов (3 строки)</string>
++    <string name="GlassInterfaceInfo">Защита от случайной отправки: перед стикером, GIF, голосовым или видеосообщением появится вопрос.</string>
++    <string name="GlassSectionProfile">Профиль</string>
++    <string name="GlassSelfPremium">Значок Premium у себя</string>
++    <string name="GlassSelfPremiumInfo">Звезда у твоего имени, видна только на этом телефоне</string>
++    <string name="GlassStreamer">Режим стримера</string>
++    <string name="GlassStreamerInfo">Скрывать свой номер телефона</string>
++    <string name="GlassProfileInfo">Значок только визуальный: другие его не видят, Premium-функции он не включает. ID пользователя или чата копируется из меню ⋮ в профиле.</string>
++    <string name="GlassCustomAccent">Свой цвет акцента</string>
++    <string name="GlassSectionBackup">Резервная копия</string>
++    <string name="GlassExport">Экспорт настроек в «Избранное»</string>
++    <string name="GlassImport">Импорт настроек из буфера обмена</string>
++    <string name="GlassBackupInfo">Экспорт отправляет настройки GlassGram в «Избранное» и копирует их. На другом телефоне скопируй это сообщение и нажми «Импорт».</string>
++    <string name="GlassExported">Настройки отправлены в «Избранное»</string>
++    <string name="GlassImported">Настройки импортированы</string>
++    <string name="GlassImportFailed">В буфере обмена нет настроек GlassGram</string>
++    <string name="GlassIdCopied">ID скопирован</string>
++    <string name="GlassMessageDetails">Подробнее</string>
++    <string name="GlassEditHistory">История правок</string>
++    <string name="GlassEditCurrent">Сейчас</string>
++    <string name="GlassEditHistorySwitch">Сохранять историю правок</string>
++    <string name="GlassDoubleTap">Двойной тап по сообщению</string>
++    <string name="GlassDoubleTapReaction">Реакция (как в Telegram)</string>
++    <string name="GlassDoubleTapReply">Ответить</string>
++    <string name="GlassDoubleTapCopy">Скопировать текст</string>
++    <string name="GlassDoubleTapDetails">Подробнее о сообщении</string>
++    <string name="GlassDoubleTapNothing">Ничего</string>
++    <string name="GlassJsPlugins">JavaScript-плагины (как на iOS)</string>
++    <string name="GlassPythonPlugins">Python-плагины (exteraGram)</string>
++    <string name="GlassJsInstallClipboard">Установить JS-плагин из буфера обмена</string>
++    <string name="GlassJsInfo">Те же .js-плагины работают и в iOS-версии. Нажми, чтобы включить или выключить, удерживай для настроек и удаления. Файл .js можно установить и кнопкой «Установить плагин» ниже.</string>
++    <string name="GlassJsNoSource">в буфере обмена нет кода плагина</string>
++    <string name="GlassLockSubtitle">Подтверди, что это ты</string>
++    <string name="GlassLockedChat">Чат защищён паролем</string>
++    <string name="GlassUnlock">Открыть</string>
++    <string name="GlassLockChat">Поставить пароль на чат</string>
++    <string name="GlassUnlockChat">Снять пароль с чата</string>
++    <string name="GlassChatLocked">Чат защищён</string>
++    <string name="GlassChatUnlocked">Пароль снят</string>
++    <string name="GlassLockNoScreenLock">Сначала включи блокировку экрана телефона</string>
++    <string name="GlassSectionMedia">Фон и шрифт</string>
++    <string name="GlassVideoWallpaper">Видео-фон в чатах</string>
++    <string name="GlassVideoWallpaperPick">Выбрать видео для фона</string>
++    <string name="GlassVideoDim">Затемнение видео-фона</string>
++    <string name="GlassCustomFont">Свой шрифт</string>
++    <string name="GlassCustomFontPick">Выбрать файл шрифта (.ttf / .otf)</string>
++    <string name="GlassMediaInfo">Видео играет по кругу без звука за сообщениями. Шрифт применяется к тексту сообщений, спискам и заголовкам после перезапуска.</string>
++    <string name="GlassFileTooLarge">Файл слишком большой</string>
++    <string name="GlassFileSaved">Файл сохранён</string>
  </resources>
 diff --git a/TMessagesProj_App/build.gradle b/TMessagesProj_App/build.gradle
 index daff205..d2a1c15 100644
@@ -3598,10 +5899,10 @@ index 640e841..5a1a5a7 100644
 \ No newline at end of file
 +}
 diff --git a/TMessagesProj_App/src/main/java/org/telegram/messenger/ApplicationLoaderImpl.java b/TMessagesProj_App/src/main/java/org/telegram/messenger/ApplicationLoaderImpl.java
-index 7b80edf..29649e8 100644
+index 7b80edf..af2cae3 100644
 --- a/TMessagesProj_App/src/main/java/org/telegram/messenger/ApplicationLoaderImpl.java
 +++ b/TMessagesProj_App/src/main/java/org/telegram/messenger/ApplicationLoaderImpl.java
-@@ -3,6 +3,21 @@ package org.telegram.messenger;
+@@ -3,6 +3,23 @@ package org.telegram.messenger;
  import org.telegram.messenger.regular.BuildConfig;
  
  public class ApplicationLoaderImpl extends ApplicationLoader {
@@ -3612,6 +5913,8 @@ index 7b80edf..29649e8 100644
 +        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
 +            return;
 +        }
++        GlassFonts.applyGlobally(); // GlassGram: custom font
++        GlassJsPlugins.INSTANCE.start(); // GlassGram: JavaScript plugins
 +        try {
 +            GlassPlugins.setEngine(new org.telegram.messenger.glass.GlassPythonEngine(this));
 +            GlassPlugins.start();
