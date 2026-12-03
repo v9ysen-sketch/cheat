@@ -1,0 +1,58 @@
+name: Lumora Windows build
+
+on:
+  push:
+    branches: [ccr-79bf46a5-7ddqao]
+    paths: ['lumora-app/**', '.github/workflows/lumora-windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lumora-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: lumora-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lumora-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Smoke test Windows bindings
+        run: npm run smoke
+
+      - name: Build installer and portable exe
+        run: npx electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumora-Windows
+          path: lumora-app/dist/*.exe
+          if-no-files-found: error
+
+      - name: Publish as a pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete lumora-latest --yes --cleanup-tag || true
+          gh release create lumora-latest dist/*.exe \
+            --title "Lumora — последняя сборка" \
+            --notes "Сборка из ветки ${{ github.ref_name }}, коммит ${{ github.sha }}. Lumora-Setup — установщик, Lumora-Portable — запуск без установки." \
+            --prerelease --target "${{ github.sha }}"

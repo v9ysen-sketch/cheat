@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Lumora overlay</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none}
+#root{position:fixed;left:50%;top:50%;width:0;height:0;transition:opacity .06s linear}
+#root div{position:absolute}
+#reticle{position:absolute;left:-55px;top:-55px;width:110px;height:110px;overflow:visible}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="overlay.js"></script>
+</body>
+</html>

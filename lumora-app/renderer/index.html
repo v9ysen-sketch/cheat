@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Lumora</title>
+<link rel="stylesheet" href="../node_modules/@fontsource/inter/cyrillic-400.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/inter/cyrillic-600.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/inter/latin-400.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/inter/latin-600.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/unbounded/cyrillic-600.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/unbounded/latin-600.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/unbounded/latin-700.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="lmFilter" color-interpolation-filters="sRGB">
+    <feColorMatrix id="lmMatrix" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"></feColorMatrix>
+    <feComponentTransfer>
+      <feFuncR class="lmGamma" type="gamma" amplitude="1" exponent="1" offset="0"></feFuncR>
+      <feFuncG class="lmGamma" type="gamma" amplitude="1" exponent="1" offset="0"></feFuncG>
+      <feFuncB class="lmGamma" type="gamma" amplitude="1" exponent="1" offset="0"></feFuncB>
+    </feComponentTransfer>
+  </filter>
+</svg>
+<div id="app"></div>
+<script src="app.js"></script>
+</body>
+</html>

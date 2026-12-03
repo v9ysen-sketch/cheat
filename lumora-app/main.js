@@ -1,0 +1,301 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, nativeImage, screen, shell, Notification, desktopCapturer } = require('electron');
+const path = require('path');
+const { Store } = require('./src/store');
+const { ColorEngine, analyzeFrame } = require('./src/engine');
+const C = require('./src/color');
+const win32 = require('./src/native/win32');
+
+const startHidden = process.argv.includes('--hidden');
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMain());
+}
+
+app.setAppUserModelId('com.lumora.app');
+
+let store, engine, mainWin, overlayWin, tray;
+let quitting = false;
+let bindStatus = {};
+let overlayVisible = null;
+let eraserToggled = false;
+let eraserKeyWasDown = false;
+let pollTimer = null;
+
+const asset = (f) => path.join(__dirname, 'assets', f);
+
+// ---------- windows ----------
+
+function createMain() {
+  mainWin = new BrowserWindow({
+    width: 1280, height: 860, minWidth: 900, minHeight: 620,
+    frame: false, backgroundColor: '#07090D', show: false,
+    title: 'Lumora', icon: asset('icon-256.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  mainWin.removeMenu();
+  mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWin.once('ready-to-show', () => { if (!startHidden) mainWin.show(); });
+  mainWin.on('close', (e) => {
+    if (!quitting && store.get().app.tray) { e.preventDefault(); mainWin.hide(); }
+  });
+  mainWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+
+function showMain() {
+  if (!mainWin) return;
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+}
+
+function displayForMonitor(idx) {
+  const mons = engine.monitors;
+  const displays = screen.getAllDisplays();
+  const m = mons[idx] || mons[0];
+  if (m && process.platform === 'win32') {
+    const dip = screen.screenToDipRect(null, m.rect);
+    let best = displays[0], bestD = Infinity;
+    for (const d of displays) {
+      const dd = Math.abs(d.bounds.x - dip.x) + Math.abs(d.bounds.y - dip.y);
+      if (dd < bestD) { bestD = dd; best = d; }
+    }
+    return best;
+  }
+  const prim = screen.getPrimaryDisplay();
+  const sorted = [prim, ...displays.filter((d) => d.id !== prim.id)];
+  return sorted[idx] || prim;
+}
+
+function createOverlay() {
+  overlayWin = new BrowserWindow({
+    transparent: true, frame: false, focusable: false, skipTaskbar: true, resizable: false, movable: false,
+    hasShadow: false, show: false, alwaysOnTop: true, fullscreenable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  overlayWin.setIgnoreMouseEvents(true);
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
+  overlayWin.webContents.on('did-finish-load', () => syncOverlay(true));
+}
+
+function syncOverlay(force) {
+  if (!overlayWin) return;
+  const s = store.get();
+  const d = displayForMonitor(s.ch.display);
+  const b = d.bounds;
+  const cur = overlayWin.getBounds();
+  if (force || cur.x !== b.x || cur.y !== b.y || cur.width !== b.width || cur.height !== b.height) overlayWin.setBounds(b);
+  overlayWin.webContents.send('overlay:config', { ch: s.ch, reticle: s.reticle });
+  if (s.ch.on) { if (!overlayWin.isVisible()) overlayWin.showInactive(); } else if (overlayWin.isVisible()) overlayWin.hide();
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  startPolling();
+}
+
+// Hide-the-crosshair logic: right mouse, visible cursor (menus) or a custom key.
+function startPolling() {
+  const s = store.get();
+  const need = s.ch.on && (s.eraser.rmb || s.eraser.menu || s.eraser.key);
+  if (!need) {
+    clearInterval(pollTimer); pollTimer = null;
+    setOverlayVisible(true);
+    return;
+  }
+  if (pollTimer) return;
+  pollTimer = setInterval(pollOnce, 25);
+}
+
+function pollOnce() {
+  const s = store.get();
+  let hide = false;
+  try {
+    if (s.eraser.rmb && win32.isKeyDown(0x02)) hide = true;
+    if (s.eraser.menu && win32.isCursorVisible()) hide = true;
+    if (s.eraser.key) {
+      const down = win32.isKeyDown(win32.vkFor(s.eraser.keyName));
+      if (s.eraser.mode === 'hold') { if (down) hide = true; }
+      else { if (down && !eraserKeyWasDown) eraserToggled = !eraserToggled; if (eraserToggled) hide = true; }
+      eraserKeyWasDown = down;
+    }
+  } catch (e) { /* keep current visibility */ }
+  setOverlayVisible(!hide);
+}
+
+function setOverlayVisible(v) {
+  if (overlayVisible === v || !overlayWin) return;
+  overlayVisible = v;
+  overlayWin.webContents.send('overlay:visible', v);
+}
+
+// ---------- state ----------
+
+function publicState() {
+  return {
+    settings: store.get(),
+    presets: C.PRESETS,
+    status: { ...engine.status, binds: bindStatus, platform: process.platform },
+    version: app.getVersion()
+  };
+}
+
+function pushState() {
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('state:changed', publicState());
+  updateTray();
+}
+
+function applyAll() {
+  engine.apply(store.get());
+}
+
+function applySettings(patch) {
+  const before = store.get();
+  const prevBinds = JSON.stringify(before.binds);
+  const prevStartWin = before.app.startWin;
+  store.patch(patch);
+  const s = store.get();
+  if ('displays' in patch || 'activeDisplay' in patch) applyAll();
+  if ('ch' in patch || 'reticle' in patch || 'eraser' in patch) syncOverlay(false);
+  if (JSON.stringify(s.binds) !== prevBinds) registerBinds();
+  if (s.app.startWin !== prevStartWin) setLoginItem();
+  updateTray();
+  return publicState();
+}
+
+function setLoginItem() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: store.get().app.startWin, args: ['--hidden'] });
+}
+
+function notify(body) {
+  if (!store.get().app.notify || !Notification.isSupported()) return;
+  new Notification({ title: 'Lumora', body, silent: true, icon: asset('icon-256.png') }).show();
+}
+
+// ---------- hotkeys ----------
+
+function toggleColor() {
+  const s = store.get();
+  const anyOn = s.displays.some((d) => d.on);
+  store.patch({ displays: s.displays.map((d) => ({ ...d, on: !anyOn })) });
+  applyAll(); pushState();
+  notify(anyOn ? 'Цвет выключен' : 'Цвет включён');
+}
+
+function stepPreset(dir) {
+  const s = store.get();
+  const i = s.activeDisplay;
+  const cur = s.displays[i] || {};
+  const idx = C.PRESETS.findIndex((p) => p.id === cur.preset);
+  const next = C.PRESETS[(idx + dir + C.PRESETS.length) % C.PRESETS.length];
+  const displays = s.displays.slice();
+  displays[i] = { ...cur, ...next.v, preset: next.id, on: true };
+  store.patch({ displays });
+  applyAll(); pushState();
+  notify('Пресет: ' + next.name);
+}
+
+function toggleCrosshair() {
+  const s = store.get();
+  store.patch({ ch: { on: !s.ch.on } });
+  syncOverlay(false); pushState();
+}
+
+function toAccelerator(k) {
+  return String(k || '').replace(/\bCtrl\b/g, 'CommandOrControl');
+}
+
+function registerBinds() {
+  globalShortcut.unregisterAll();
+  bindStatus = {};
+  const s = store.get();
+  const actions = { toggle: toggleColor, next: () => stepPreset(1), prev: () => stepPreset(-1), ch: toggleCrosshair, show: showMain };
+  for (const [id, fn] of Object.entries(actions)) {
+    const key = s.binds[id];
+    if (!key) { bindStatus[id] = 'none'; continue; }
+    let ok = false;
+    try { ok = globalShortcut.register(toAccelerator(key), fn); } catch (e) { ok = false; }
+    bindStatus[id] = ok ? 'ok' : 'busy';
+  }
+}
+
+// ---------- tray ----------
+
+function updateTray() {
+  if (!tray) return;
+  const s = store.get();
+  const colorOn = s.displays.some((d) => d.on);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Открыть Lumora', click: showMain },
+    { type: 'separator' },
+    { label: 'Цвет', type: 'checkbox', checked: colorOn, click: toggleColor },
+    { label: 'Прицел', type: 'checkbox', checked: s.ch.on, click: toggleCrosshair },
+    { label: 'Следующий пресет', click: () => stepPreset(1) },
+    { type: 'separator' },
+    { label: 'Выход', click: () => { quitting = true; app.quit(); } }
+  ]));
+}
+
+function createTray() {
+  const img = nativeImage.createFromPath(asset('tray.png'));
+  img.addRepresentation({ scaleFactor: 2, buffer: nativeImage.createFromPath(asset('tray@2x.png')).toPNG() });
+  tray = new Tray(img);
+  tray.setToolTip('Lumora');
+  tray.on('click', showMain);
+  updateTray();
+}
+
+// ---------- IPC ----------
+
+ipcMain.handle('state:get', () => publicState());
+ipcMain.handle('settings:set', (_e, patch) => applySettings(patch || {}));
+ipcMain.handle('win:minimize', () => mainWin && mainWin.minimize());
+ipcMain.handle('win:close', () => mainWin && mainWin.close());
+ipcMain.handle('shell:open', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
+ipcMain.handle('displays:refresh', () => { engine.refresh(); applyAll(); syncOverlay(true); return publicState(); });
+ipcMain.handle('screen:analyze', async (_e, { display, goal }) => {
+  const d = displayForMonitor(display || 0);
+  // Step aside so the frame shows the game, not Lumora itself.
+  const wasVisible = mainWin && mainWin.isVisible() && !mainWin.isMinimized();
+  if (wasVisible) mainWin.minimize();
+  await new Promise((r) => setTimeout(r, 3000));
+  let sources;
+  try {
+    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 480, height: 270 } });
+  } finally {
+    if (wasVisible) showMain();
+  }
+  const src = sources.find((x) => String(x.display_id) === String(d.id)) || sources[0];
+  if (!src) return { error: 'no-source' };
+  const res = analyzeFrame(src.thumbnail.toBitmap(), goal);
+  if (!res) return { error: 'empty' };
+  return { ...res, thumb: src.thumbnail.resize({ width: 320 }).toDataURL() };
+});
+
+// ---------- lifecycle ----------
+
+app.whenReady().then(() => {
+  store = new Store(app.getPath('userData'));
+  engine = new ColorEngine();
+  applyAll();
+  createMain();
+  createOverlay();
+  createTray();
+  registerBinds();
+  setLoginItem();
+  screen.on('display-added', () => { engine.refresh(); applyAll(); syncOverlay(true); pushState(); });
+  screen.on('display-removed', () => { engine.refresh(); applyAll(); syncOverlay(true); pushState(); });
+  screen.on('display-metrics-changed', () => syncOverlay(true));
+});
+
+app.on('before-quit', () => { quitting = true; });
+app.on('window-all-closed', () => { /* stays in tray */ });
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  clearInterval(pollTimer);
+  if (store) store.saveNow();
+  if (engine) engine.restore();
+});

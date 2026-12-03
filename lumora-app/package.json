@@ -1,0 +1,61 @@
+{
+  "name": "lumora",
+  "productName": "Lumora",
+  "version": "1.0.0",
+  "description": "Lumora — цвет дисплея и прицел-оверлей для Windows",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Lumora",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node tools/smoke-test.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/unbounded": "^5.3.0",
+    "koffi": "^2.14.1"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.lumora.app",
+    "productName": "Lumora",
+    "copyright": "Lumora",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**",
+      "renderer/**",
+      "assets/**",
+      "package.json",
+      "!node_modules/koffi/src/**",
+      "!node_modules/koffi/vendor/**",
+      "!node_modules/koffi/doc/**",
+      "!node_modules/koffi/build/koffi/{darwin,linux,freebsd,openbsd,musl}*/**",
+      "!node_modules/koffi/build/koffi/win32_{arm64,ia32}/**"
+    ],
+    "asarUnpack": ["node_modules/koffi/**"],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Lumora-${version}-${arch}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Lumora",
+      "artifactName": "Lumora-Setup-${version}.${ext}"
+    },
+    "portable": { "artifactName": "Lumora-Portable-${version}.${ext}" }
+  }
+}
