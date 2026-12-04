@@ -273,7 +273,7 @@ ipcMain.handle('potato:modes', () => boost.modes());
 ipcMain.handle('potato:unityScan', () => boost.unityScan());
 ipcMain.handle('potato:unitySet', (_e, { key, name, mode }) => boost.unitySet(key, name, mode));
 
-ipcMain.handle('diag:system', () => diag.systemCheck({ monitors: engine.monitors, engine: engine.status, overlay: store.get().ch.on }));
+ipcMain.handle('diag:system', () => diag.systemCheck({ monitors: engine.monitors, engine: engine.status, overlay: store.get().ch.on, games: store.get().boost.games }));
 
 // Live check: Lumora steps aside, waits for the user to return to the game,
 // then samples Windows performance counters while they play.

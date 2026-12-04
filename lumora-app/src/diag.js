@@ -212,7 +212,16 @@ async function systemCheck(ctx = {}) {
   try {
     const bg = await backgroundLoad({ seconds: 3 });
     if (bg) {
-      const heavy = bg.list.filter((p) => p.gpu >= 15 || p.cpu >= 15 || p.flag);
+      // A game left open is not a miner: games from Буст FPS and from game-store folders are reported separately.
+      const own = (ctx.games || []).map((g) => String(g.path || '').toLowerCase());
+      const isGame = (p) => !p.flag && p.exe && (own.includes(p.exe.toLowerCase()) || GAME_DIRS.test(p.exe));
+      const games = bg.list.filter((p) => isGame(p) && (p.gpu >= 15 || p.cpu >= 15));
+      if (games.length) {
+        add('bg-game', 'info', `Во время проверки была открыта игра: ${games.map((p) => p.name).join(', ')}`,
+          `${games.map((p) => `${p.name} — видеокарта ${p.gpu}%, процессор ${p.cpu}%`).join('; ')}. Это не майнер, но из-за открытой игры проверка простоя неточная.`,
+          'Чтобы проверить ПК на майнеры, закройте игру и нажмите «Проверить снова». Чтобы понять, что ограничивает FPS, используйте «Замер в игре».');
+      }
+      const heavy = bg.list.filter((p) => !isGame(p) && (p.gpu >= 15 || p.cpu >= 15 || p.flag));
       const fmt = (p) => `${p.name}${p.gpu >= 1 ? ` — видеокарта ${p.gpu}%` : ''}${p.cpu >= 1 ? `${p.gpu >= 1 ? ',' : ' —'} процессор ${p.cpu}%` : ''}${p.exe ? ` (${p.exe})` : ''}${p.flag ? ` ⚠ ${p.flag}` : ''}`;
       if (heavy.length) {
         const sus = heavy.some((p) => p.flag) || heavy.some((p) => p.gpu >= 15);
@@ -335,6 +344,8 @@ async function backgroundLoad({ seconds = 3, ownExe = process.execPath } = {}) {
   list.sort((a, b) => (b.gpu + b.cpu) - (a.gpu + a.cpu));
   return { list, gpuTotal: Math.round(gpuTotal / n), cpuTotal: Math.round(cpuTotal / n) };
 }
+
+const GAME_DIRS = /\\(steamapps\\common|epic games|riot games|ubisoft game launcher\\games|gog galaxy\\games|ea games|xboxgames|battle\.net|games)\\/i;
 
 const IGNORE = /^(dwm|csrss|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|applicationframehost|systemsettings|nvcontainer|nvidia overlay|amdrsserv|radeonsoftware|obs64|discord|steamwebhelper|msedgewebview2)$/i;
 
