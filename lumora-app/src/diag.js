@@ -144,7 +144,7 @@ async function systemCheck(ctx = {}) {
     const speed = Math.max(...mods.map((m) => Number(m.ConfiguredClockSpeed || m.Speed || 0)));
     const type = Number(mods[0].SMBIOSMemoryType || 0);
     const ddr = type === 34 ? 'DDR5' : type === 26 ? 'DDR4' : '';
-    const label = `Память: ${totalGB} ГБ${ddr ? ' ' + ddr : ''}, ${speed} МГц, модулей: ${mods.length}`;
+    const label = `Память: ${totalGB} ГБ${ddr ? ' ' + ddr : ''}${speed > 0 ? `, ${speed} МГц` : ''}, модулей: ${mods.length}`;
     const slow = (type === 34 && speed > 0 && speed <= 5600) || (type === 26 && speed > 0 && speed <= 2666);
     if (slow) {
       add('ram', 'warn', label, `Память работает на базовой частоте ${speed} МГц. Скорее всего, в BIOS не включён профиль ${type === 34 ? 'EXPO/XMP' : 'XMP/DOCP'}: в играх это может стоить 10–20% FPS.`,
