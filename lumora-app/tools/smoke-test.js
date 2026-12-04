@@ -50,6 +50,10 @@ step('engine apply + restore', () => {
   return st;
 });
 
+step('gpu: load pdh/dxgi', () => ({ ok: !!require('../src/native/gpu').load(), reason: require('../src/native/gpu').reason() }));
+step('gpu: dxgi adapters', () => require('../src/native/gpu').adapters());
+step('gpu: monitor -> adapter', () => require('../src/native/gpu').displayAdapters());
+
 step('list windows', () => win32.listWindows().slice(0, 5).map((w) => [w.pid, w.title.slice(0, 30), path.basename(w.path)]));
 step('own priority above -> normal', () => [win32.setPriority(process.pid, 'above'), win32.setPriority(process.pid, 'normal')]);
 if (mons[0]) {
@@ -76,6 +80,19 @@ if (mons[0]) {
     store.patch({ boost: { games: [{ name: 'node', path: process.execPath }], autoPower: false } });
     return b.findRunning().length;
   });
+  const diag = require('../src/diag');
+  await astep('diag: system info (powershell)', async () => { const i = await diag.systemInfo(); return i && { gpu: i.gpu.map((g) => g.Name), mem: i.mem.length, cpu: i.cpu[0] && i.cpu[0].Name, battery: i.battery }; });
+  await astep('diag: system check', async () => (await diag.systemCheck({ monitors: mons })).checks.map((c) => c.level + ' ' + c.title));
+  await astep('diag: pdh counters 2 s', async () => {
+    const gpu = require('../src/native/gpu');
+    const c = new gpu.Counters(['\\GPU Engine(*)\\Utilization Percentage', '\\Processor(*)\\% Processor Time']);
+    if (!c.ok) return { ok: false, error: c.error };
+    c.sample(); await new Promise((r) => setTimeout(r, 1000));
+    const r = c.sample(); c.close();
+    const eng = r['\\GPU Engine(*)\\Utilization Percentage'] || [];
+    return { ok: true, engines: eng.length, parsed: eng.filter((e) => gpu.parseEngine(e.name)).length, cpu: (r['\\Processor(*)\\% Processor Time'] || []).length };
+  });
+  await astep('diag: live check 2 s', async () => { const r = await diag.liveCheck({ seconds: 2 }); return { error: r.error, verdict: r.verdict && r.verdict.title, adapters: r.adapters }; });
   finish();
 })();
 

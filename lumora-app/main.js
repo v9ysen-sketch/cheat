@@ -7,6 +7,7 @@ const { ColorEngine, analyzeFrame } = require('./src/engine');
 const C = require('./src/color');
 const win32 = require('./src/native/win32');
 const { Boost } = require('./src/boost');
+const diag = require('./src/diag');
 
 const startHidden = process.argv.includes('--hidden');
 
@@ -26,6 +27,7 @@ let overlayVisible = null;
 let eraserToggled = false;
 let eraserKeyWasDown = false;
 let pollTimer = null;
+let liveRunning = false;
 
 const asset = (f) => path.join(__dirname, 'assets', f);
 
@@ -270,6 +272,35 @@ ipcMain.handle('boost:pickExe', async () => {
 ipcMain.handle('potato:modes', () => boost.modes());
 ipcMain.handle('potato:unityScan', () => boost.unityScan());
 ipcMain.handle('potato:unitySet', (_e, { key, name, mode }) => boost.unitySet(key, name, mode));
+
+ipcMain.handle('diag:system', () => diag.systemCheck({ monitors: engine.monitors, engine: engine.status, overlay: store.get().ch.on }));
+
+// Live check: Lumora steps aside, waits for the user to return to the game,
+// then samples Windows performance counters while they play.
+ipcMain.handle('diag:live', async (_e, opts) => {
+  if (liveRunning) return { error: 'busy' };
+  liveRunning = true;
+  const delay = Math.max(0, Math.min(30, Number(opts && opts.delay) || 8));
+  const seconds = Math.max(3, Math.min(20, Number(opts && opts.seconds) || 6));
+  const progress = (p) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('diag:progress', p); };
+  try {
+    if (mainWin && mainWin.isVisible()) mainWin.minimize();
+    for (let left = delay; left > 0; left--) {
+      progress({ phase: 'wait', left });
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    progress({ phase: 'measure', done: 0, total: seconds });
+    const res = await diag.liveCheck({ seconds, onTick: (done, total) => progress({ phase: 'measure', done, total }) });
+    progress({ phase: 'done' });
+    notify(res && res.verdict ? 'Замер готов: ' + res.verdict.title : 'Замер готов');
+    return res;
+  } catch (e) {
+    return { error: 'failed', detail: String(e && e.message || e) };
+  } finally {
+    liveRunning = false;
+    showMain();
+  }
+});
 
 ipcMain.handle('screen:analyze', async (_e, { display, goal }) => {
   const d = displayForMonitor(display || 0);

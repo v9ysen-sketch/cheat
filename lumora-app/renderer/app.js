@@ -37,6 +37,7 @@
     crosshair: 'M12 3v6M12 15v6M3 12h6M15 12h6',
     boost: 'M13 2L4 14h7l-1 8 9-12h-7z',
     potato: 'M7 6c3-4 11-3 12 3s-2 11-8 10S2 13 7 6zM10 10h.01M14 13h.01M11 15.5h.01',
+    diag: 'M3 12h4l3-8 4 16 3-8h4',
     eraser: 'M5 20h14M8 16l8-8 3 3-8 8H8v-3zM3 3l18 18',
     reticle: 'M12 4a8 8 0 1 1 0 16a8 8 0 0 1 0-16zM12 9v6M9 12h6',
     binds: 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8',
@@ -47,7 +48,7 @@
     about: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM12 11v6M12 7.5v.5',
     legal: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5'
   };
-  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
+  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['diag', 'Диагностика'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
   const NAV_GEN = [['account', 'Аккаунт'], ['settings', 'Настройки'], ['about', 'О программе'], ['legal', 'Документы']];
 
   const SCENES = {
@@ -543,6 +544,64 @@
     </section>`;
   };
 
+  // ---------- diagnostics ----------
+
+  const LEVEL = { bad: 'Важно', warn: 'Совет', ok: 'Норма', info: 'Инфо' };
+  const ORDER = { bad: 0, warn: 1, info: 2, ok: 3 };
+
+  function dgItem(c) {
+    return `<div class="dg"><span class="lv ${c.level}">${LEVEL[c.level] || ''}</span><div style="min-width:0"><div class="t">${esc(c.title)}</div><div class="d">${esc(c.detail)}</div>${c.advice ? `<div class="a"><b>Что сделать:</b> ${esc(c.advice)}</div>` : ''}</div></div>`;
+  }
+
+  function meter(label, pct, sub = '') {
+    const v = Math.max(0, Math.min(100, Number(pct) || 0));
+    return `<div class="k">${esc(label)}</div><div><div class="between" style="margin-bottom:4px"><span>${v}%</span><span class="small muted">${esc(sub)}</span></div><div class="meter"><i style="width:${v}%"></i></div></div>`;
+  }
+
+  function liveHtml() {
+    const p = ui.diagProgress;
+    if (ui.diagLiveBusy) {
+      const txt = !p ? 'Готовлюсь…' : p.phase === 'wait' ? `Переключитесь в игру: замер начнётся через ${p.left} с` : p.phase === 'measure' ? `Идёт замер: ${p.done} из ${p.total} с. Играйте как обычно.` : 'Считаю…';
+      return `<p class="muted">${txt}</p>`;
+    }
+    const r = ui.diagLive;
+    if (!r) return '<p class="note">Нажмите «Замер в игре», за 8 секунд переключитесь в игру и побегайте по карте. Lumora 6 секунд смотрит на счётчики Windows и покажет, на какой видеокарте идёт игра и что ограничивает FPS.</p>';
+    if (r.error) return `<p class="warn">Не удалось снять замер${r.error === 'counters' ? ': счётчики производительности Windows недоступны (их могли отключить в сборке Windows).' : r.error === 'not-windows' ? ': работает только в Windows.' : '.'}</p>`;
+    const v = r.verdict || {};
+    const g = r.game;
+    const rows = [];
+    if (g) {
+      rows.push(`<div class="k">Игра</div><div><b>${esc(g.name)}</b> <span class="small muted mono">${esc(g.exe)}</span></div>`);
+      rows.push(`<div class="k">Считает на</div><div>${esc(g.gpu)}${g.integrated ? ' <span class="warn">(встроенная!)</span>' : ''}</div>`);
+      rows.push(meter('Загрузка видеокарты', g.adapterLoad, `игра: ${g.load}%`));
+    } else {
+      for (const a of r.adapters || []) rows.push(meter(a.name, a.load, a.integrated ? 'встроенная' : ''));
+    }
+    rows.push(meter('Самое загруженное ядро CPU', r.cpuCore, `весь процессор: ${r.cpu}%`));
+    if (r.vram && r.vram.totalMB) rows.push(meter('Видеопамять', Math.round(r.vram.usedMB / r.vram.totalMB * 100), `${(r.vram.usedMB / 1024).toFixed(1)} из ${(r.vram.totalMB / 1024).toFixed(0)} ГБ`));
+    return `
+      ${dgItem({ level: v.level || 'info', title: v.title || 'Готово', detail: v.text || '' })}
+      ${(v.notes || []).map((n) => dgItem({ level: 'warn', title: 'Видеопамять', detail: n })).join('')}
+      <div class="kv" style="margin-top:8px">${rows.join('')}</div>
+      <p class="note" style="margin-top:12px">Сам FPS Lumora не измеряет — включите счётчик в Steam (Настройки → В игре → Счётчик кадров) и сравните до и после исправлений.</p>`;
+  }
+
+  PAGES.diag = () => {
+    const d = ui.diag;
+    const sorted = d && d.checks ? d.checks.slice().sort((a, b) => (ORDER[a.level] ?? 9) - (ORDER[b.level] ?? 9)) : [];
+    const sum = d && d.summary;
+    return `
+    <section class="card"><h1>Диагностика</h1><p class="muted" style="max-width:680px">Ищет частые причины низкого FPS на мощном ПК: кабель монитора не в той видеокарте, монитор на 60 Гц, выключенный профиль памяти, экономичная схема питания и другое. Только читает настройки — ничего не меняет.</p>
+      <div class="hstack"><button type="button" class="btn primary fill" data-act="diagRun" ${ui.diagBusy ? 'disabled' : ''}>${ui.diagBusy ? 'Проверяю…' : (d ? 'Проверить снова' : 'Проверить систему')}</button>
+      ${sum ? `<div class="dg-sum">${sum.bad ? `<span class="bad">Важно: ${sum.bad}</span>` : ''}${sum.warn ? `<span class="warn">Советы: ${sum.warn}</span>` : ''}<span>В норме: ${sum.ok}</span></div>` : ''}</div>
+    </section>
+    ${d ? `<section class="card" style="padding-top:6px;padding-bottom:6px">${sorted.length ? sorted.map(dgItem).join('') : '<p class="note" style="padding:12px 0">Нечего показать.</p>'}</section>` : ''}
+    <section class="card">
+      <div class="between"><h2>Замер в игре</h2><button type="button" class="btn small" data-act="diagLive" ${ui.diagLiveBusy ? 'disabled' : ''}>${ui.diagLiveBusy ? 'Идёт замер…' : (ui.diagLive ? 'Замерить снова' : 'Замер в игре')}</button></div>
+      <div id="diagLive">${liveHtml()}</div>
+    </section>`;
+  };
+
   // ---------- shell ----------
 
   function render() {
@@ -651,6 +710,15 @@
     },
     unityPotato: (i) => unitySet(i, 'potato'),
     unityRestore: (i) => unitySet(i, 'restore'),
+
+    diagRun: () => {
+      ui.diagBusy = true; render();
+      api.diagSystem().then((r) => { ui.diag = r; ui.diagBusy = false; render(); }).catch(() => { ui.diagBusy = false; ui.diag = { checks: [{ level: 'warn', title: 'Проверка не удалась', detail: 'Windows не ответил на запрос.' }], summary: { bad: 0, warn: 1, ok: 0 } }; render(); });
+    },
+    diagLive: () => {
+      ui.diagLiveBusy = true; ui.diagProgress = null; render();
+      api.diagLive({ delay: 8, seconds: 6 }).then((r) => { ui.diagLive = r; ui.diagLiveBusy = false; render(); }).catch(() => { ui.diagLive = { error: 'failed' }; ui.diagLiveBusy = false; render(); });
+    },
 
     minimize: () => api.minimize(),
     close: () => api.close(),
@@ -803,5 +871,6 @@
 
   api.onState((st) => { S = st; render(); });
   if (api.onBoost) api.onBoost((b) => { if (!S) return; S.status.boost = b; const el = document.getElementById('boostStatus'); if (el) el.outerHTML = boostStatusHtml(); });
+  if (api.onDiagProgress) api.onDiagProgress((p) => { ui.diagProgress = p; const el = document.getElementById('diagLive'); if (el && ui.diagLiveBusy) el.innerHTML = liveHtml(); });
   api.getState().then((st) => { S = st; render(); });
 })();

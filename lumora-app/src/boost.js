@@ -322,4 +322,4 @@ class Boost {
   }
 }
 
-module.exports = { Boost };
+module.exports = { Boost, run, regRead };
