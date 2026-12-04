@@ -581,7 +581,7 @@
     if (r.vram && r.vram.totalMB) rows.push(meter('Видеопамять', Math.round(r.vram.usedMB / r.vram.totalMB * 100), `${(r.vram.usedMB / 1024).toFixed(1)} из ${(r.vram.totalMB / 1024).toFixed(0)} ГБ`));
     return `
       ${dgItem({ level: v.level || 'info', title: v.title || 'Готово', detail: v.text || '' })}
-      ${(v.notes || []).map((n) => dgItem({ level: 'warn', title: 'Видеопамять', detail: n })).join('')}
+      ${(v.notes || []).map((n) => dgItem({ level: 'warn', title: /^Видеопамять/.test(n) ? 'Видеопамять' : 'Посторонняя нагрузка', detail: n })).join('')}
       <div class="kv" style="margin-top:8px">${rows.join('')}</div>
       <p class="note" style="margin-top:12px">Сам FPS Lumora не измеряет — включите счётчик в Steam (Настройки → В игре → Счётчик кадров) и сравните до и после исправлений.</p>`;
   }
@@ -591,7 +591,7 @@
     const sorted = d && d.checks ? d.checks.slice().sort((a, b) => (ORDER[a.level] ?? 9) - (ORDER[b.level] ?? 9)) : [];
     const sum = d && d.summary;
     return `
-    <section class="card"><h1>Диагностика</h1><p class="muted" style="max-width:680px">Ищет частые причины низкого FPS на мощном ПК: кабель монитора не в той видеокарте, монитор на 60 Гц, выключенный профиль памяти, экономичная схема питания и другое. Только читает настройки — ничего не меняет.</p>
+    <section class="card"><h1>Диагностика</h1><p class="muted" style="max-width:680px">Ищет частые причины низкого FPS на мощном ПК: кабель монитора не в той видеокарте, монитор на 60 Гц, выключенный профиль памяти, экономичная схема питания, скрытые майнеры и другое. Только читает настройки — ничего не меняет.</p>
       <div class="hstack"><button type="button" class="btn primary fill" data-act="diagRun" ${ui.diagBusy ? 'disabled' : ''}>${ui.diagBusy ? 'Проверяю…' : (d ? 'Проверить снова' : 'Проверить систему')}</button>
       ${sum ? `<div class="dg-sum">${sum.bad ? `<span class="bad">Важно: ${sum.bad}</span>` : ''}${sum.warn ? `<span class="warn">Советы: ${sum.warn}</span>` : ''}<span>В норме: ${sum.ok}</span></div>` : ''}</div>
     </section>

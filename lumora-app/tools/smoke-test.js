@@ -92,6 +92,7 @@ if (mons[0]) {
     const eng = r['\\GPU Engine(*)\\Utilization Percentage'] || [];
     return { ok: true, engines: eng.length, parsed: eng.filter((e) => gpu.parseEngine(e.name)).length, cpu: (r['\\Processor(*)\\% Processor Time'] || []).length };
   });
+  await astep('diag: background load 2 s', async () => { const r = await diag.backgroundLoad({ seconds: 2 }); return r && { gpu: r.gpuTotal, cpu: r.cpuTotal, top: r.list.slice(0, 4).map((p) => [p.name, p.gpu, p.cpu, p.flag]) }; });
   await astep('diag: live check 2 s', async () => { const r = await diag.liveCheck({ seconds: 2 }); return { error: r.error, verdict: r.verdict && r.verdict.title, adapters: r.adapters }; });
   finish();
 })();

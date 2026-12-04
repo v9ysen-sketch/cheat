@@ -48,7 +48,9 @@ function load() {
       PdhAddEnglishCounterW: pdh.func('uint32_t __stdcall PdhAddEnglishCounterW(void *query, const char16_t *path, uintptr_t user, _Out_ void **counter)'),
       PdhCollectQueryData: pdh.func('uint32_t __stdcall PdhCollectQueryData(void *query)'),
       PdhGetFormattedCounterArrayW: pdh.func('uint32_t __stdcall PdhGetFormattedCounterArrayW(void *counter, uint32_t fmt, _Inout_ uint32_t *size, _Out_ uint32_t *count, void *items)'),
-      PdhCloseQuery: pdh.func('uint32_t __stdcall PdhCloseQuery(void *query)')
+      PdhCloseQuery: pdh.func('uint32_t __stdcall PdhCloseQuery(void *query)'),
+      GetForegroundWindow: user32.func('void * __stdcall GetForegroundWindow()'),
+      GetWindowThreadProcessId: user32.func('uint32_t __stdcall GetWindowThreadProcessId(void *hwnd, _Out_ uint32_t *pid)')
     };
     try {
       const dxgi = koffi.load('dxgi.dll');
@@ -142,6 +144,17 @@ function displayAdapters() {
   return list;
 }
 
+/** Process id of the window the user is looking at (the game, while playing). */
+function foregroundPid() {
+  const a = load();
+  if (!a) return 0;
+  const h = a.GetForegroundWindow();
+  if (!h) return 0;
+  const pid = [0];
+  a.GetWindowThreadProcessId(h, pid);
+  return pid[0] || 0;
+}
+
 // ---------- performance counters ----------
 
 /**
@@ -225,4 +238,4 @@ function parseAdapterInstance(name) {
   return m ? (m[1] + '_' + m[2]).toLowerCase().replace(/0x([0-9a-f]+)/g, (_, h) => '0x' + h.padStart(8, '0')) : null;
 }
 
-module.exports = { load, adapters, displayAdapters, Counters, parseEngine, parseAdapterInstance, luidKey, isIntegrated, reason: () => loadError };
+module.exports = { load, adapters, foregroundPid, displayAdapters, Counters, parseEngine, parseAdapterInstance, luidKey, isIntegrated, reason: () => loadError };

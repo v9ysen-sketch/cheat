@@ -3,6 +3,7 @@
 // Everything here only reads Windows settings and counters.
 
 const path = require('path');
+const os = require('os');
 const gpu = require('./native/gpu');
 const win32 = require('./native/win32');
 const { run, regRead } = require('./boost');
@@ -24,6 +25,8 @@ $o.mem=@(Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity,Speed,Con
 $o.cpu=@(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors)
 $o.os=(Get-CimInstance Win32_OperatingSystem | Select-Object Caption,BuildNumber)
 $o.battery=@(Get-CimInstance Win32_Battery).Count
+$o.av=@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | Select-Object displayName,productState)
+$o.def=(Get-MpComputerStatus | Select-Object AntivirusEnabled,RealTimeProtectionEnabled)
 $o | ConvertTo-Json -Depth 4 -Compress
 `;
 
@@ -33,7 +36,7 @@ async function systemInfo() {
   try {
     const j = JSON.parse(r.out.trim());
     const arr = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
-    return { gpu: arr(j.gpu), mem: arr(j.mem), cpu: arr(j.cpu), os: j.os || {}, battery: Number(j.battery) || 0 };
+    return { gpu: arr(j.gpu), mem: arr(j.mem), cpu: arr(j.cpu), os: j.os || {}, battery: Number(j.battery) || 0, av: arr(j.av), def: j.def || null };
   } catch (e) { return null; }
 }
 
@@ -205,7 +208,37 @@ async function systemCheck(ctx = {}) {
     add('hags', 'ok', 'Планирование GPU включено (HAGS)', fgCard ? 'DLSS Frame Generation доступен в играх, которые его поддерживают.' : 'Аппаратное планирование GPU работает.');
   }
 
-  // 11. Lumora itself.
+  // 11. Background load: what uses the GPU and CPU while nothing is running.
+  try {
+    const bg = await backgroundLoad({ seconds: 3 });
+    if (bg) {
+      const heavy = bg.list.filter((p) => p.gpu >= 15 || p.cpu >= 15 || p.flag);
+      const fmt = (p) => `${p.name}${p.gpu >= 1 ? ` — видеокарта ${p.gpu}%` : ''}${p.cpu >= 1 ? `${p.gpu >= 1 ? ',' : ' —'} процессор ${p.cpu}%` : ''}${p.exe ? ` (${p.exe})` : ''}${p.flag ? ` ⚠ ${p.flag}` : ''}`;
+      if (heavy.length) {
+        const sus = heavy.some((p) => p.flag) || heavy.some((p) => p.gpu >= 15);
+        add('bg', sus ? 'bad' : 'warn', sus ? 'Что-то нагружает компьютер в простое' : 'Фоновые программы нагружают процессор',
+          `Пока игры закрыты, работают: ${heavy.slice(0, 5).map(fmt).join('; ')}. ${sus ? 'Так ведут себя скрытые майнеры: они тратят видеокарту и процессор, и в игре остаётся меньше FPS.' : ''}`.trim(),
+          'Если программа незнакомая или лежит в странной папке (AppData, Temp, ProgramData) — проверьте ПК: Защитник Windows → Параметры сканирования → «Автономное сканирование Microsoft Defender», и бесплатный Kaspersky Virus Removal Tool или Dr.Web CureIt. Запустите проверку с закрытыми играми и браузером.');
+      } else {
+        add('bg', 'ok', 'В простое ничего лишнего', `За 3 секунды ни одна программа заметно не нагружала видеокарту и процессор (всего: видеокарта ${bg.gpuTotal}%, процессор ${bg.cpuTotal}%). Похожих на майнер процессов не видно.`,
+          'Некоторые майнеры прячутся, пока открыты мониторы нагрузки, и работают только в простое. Если подозрения остались — сделайте автономное сканирование Защитником Windows.');
+      }
+    }
+  } catch (e) { /* counters unavailable: skip */ }
+
+  // 12. Antivirus.
+  if (info) {
+    const on = info.av.filter((a) => ((Number(a.productState) >> 8) & 0x10) !== 0).map((a) => a.displayName);
+    const def = info.def;
+    if (on.length || (def && def.RealTimeProtectionEnabled)) {
+      add('av', 'ok', `Антивирус: ${on.length ? on.join(', ') : 'Защитник Windows'}`, 'Защита в реальном времени включена.');
+    } else {
+      add('av', 'warn', 'Антивирус не работает', 'Не найдено включённого антивируса. В «облегчённых» сборках Windows Защитник часто вырезан — тогда майнер или вирус ничто не остановит.',
+        'Проверьте ПК бесплатным сканером (Kaspersky Virus Removal Tool или Dr.Web CureIt). Надёжнее всего — чистая Windows с сайта Microsoft.');
+    }
+  }
+
+  // 13. Lumora itself.
   const st = ctx.engine || {};
   if (st.satPath === 'filter' && st.filter === 'ok') {
     add('lumora-filter', st.nvidia || st.amd ? 'warn' : 'info', 'Экранный фильтр Lumora включён', 'Фильтр насыщенности Windows проходит по каждому кадру. На некоторых ПК это 1–5% FPS и чуть больше задержки.',
@@ -225,6 +258,79 @@ function summarize(checks) {
 }
 
 // ---------- live measurement ----------
+
+const SYSTEM = /^(system|idle|registry|memory compression|dwm|csrss|wininit|smss|secure system)$/i;
+const SYSTEM_NAMES = /^(svchost|conhost|dllhost|explorer|csrss|lsass|services|winlogon|runtimebroker|taskhostw|smss|wininit|spoolsv|audiodg|sihost|ctfmon|fontdrvhost|wudfhost|searchindexer|msmpeng)$/i;
+const MINERS = /(xmrig|nbminer|t-?rex|lolminer|phoenixminer|gminer|nanominer|teamredminer|ethminer|bminer|srbminer|cpuminer|minerd|nicehash|excavator|ccminer|claymore)/i;
+const ODD_DIR = /\\(appdata\\(roaming|local\\temp)|temp|programdata|users\\public)\\/i;
+
+function flagFor(name, exe) {
+  if (MINERS.test(name) || MINERS.test(exe || '')) return 'похоже на майнер';
+  if (exe && SYSTEM_NAMES.test(name) && !/^[a-z]:\\windows\\(system32|syswow64|explorer\.exe|systemapps|winsxs)/i.test(exe)) return 'системное имя, но не в папке Windows';
+  if (exe && ODD_DIR.test(exe) && /\.exe$/i.test(exe) && !/\\(discord|steam|spotify|telegram|zoom|microsoft|google|yandex|opera|mozilla|epic|riot|battle\.net|ubisoft|nvidia|amd)/i.test(exe)) return 'запущен из подозрительной папки';
+  return '';
+}
+
+/**
+ * Samples GPU (per process id) and CPU (per process) load for a few seconds.
+ * Returns { list: [{ name, exe, gpu, cpu, flag }], gpuTotal, cpuTotal } sorted by load.
+ */
+async function backgroundLoad({ seconds = 3, ownExe = process.execPath } = {}) {
+  if (!isWin) return null;
+  const ENG = '\\GPU Engine(*)\\Utilization Percentage';
+  const PCPU = '\\Process(*)\\% Processor Time';
+  const PID = '\\Process(*)\\ID Process';
+  const c = new gpu.Counters([ENG, PCPU, PID]);
+  if (!c.ok) return null;
+  const cores = Math.max(1, os.cpus().length);
+  const gpuBy = new Map(), cpuBy = new Map();
+  let n = 0, gpuTotal = 0, cpuTotal = 0;
+  try {
+    c.sample();
+    for (let s = 0; s < seconds; s++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const res = c.sample();
+      const perType = new Map(), perEngine = new Map();
+      for (const it of res[ENG] || []) {
+        const e = gpu.parseEngine(it.name);
+        if (!e) continue;
+        const k = e.pid + '|' + e.type;
+        perType.set(k, (perType.get(k) || 0) + it.value);
+        const ek = e.luid + '|' + e.engine;
+        perEngine.set(ek, (perEngine.get(ek) || 0) + it.value);
+      }
+      const perPid = new Map();
+      for (const [k, v] of perType) { const pid = Number(k.split('|')[0]); perPid.set(pid, Math.max(perPid.get(pid) || 0, Math.min(100, v))); }
+      for (const [pid, v] of perPid) gpuBy.set(pid, (gpuBy.get(pid) || 0) + v);
+      gpuTotal += perEngine.size ? Math.min(100, Math.max(...perEngine.values())) : 0;
+      const pidOf = new Map((res[PID] || []).map((x) => [x.name, Math.round(x.value)]));
+      for (const it of res[PCPU] || []) {
+        if (it.name === '_Total') { cpuTotal += Math.min(100, (it.value / cores)); continue; }
+        if (SYSTEM.test(it.name.replace(/#\d+$/, ''))) continue;
+        const pid = pidOf.get(it.name);
+        if (!pid) continue;
+        cpuBy.set(pid, (cpuBy.get(pid) || 0) + it.value / cores);
+      }
+      n++;
+    }
+  } finally { c.close(); }
+  if (!n) return null;
+  const ownDir = path.dirname(ownExe).toLowerCase();
+  const pids = new Set([...gpuBy.keys(), ...cpuBy.keys()]);
+  const list = [];
+  for (const pid of pids) {
+    const g = (gpuBy.get(pid) || 0) / n, cp = (cpuBy.get(pid) || 0) / n;
+    if (g < 3 && cp < 3) continue;
+    if (pid === process.pid || pid === 0 || pid === 4) continue;
+    const exe = win32.exePath(pid) || '';
+    const name = exe ? path.basename(exe, path.extname(exe)) : 'pid ' + pid;
+    if (exe && path.dirname(exe).toLowerCase() === ownDir) continue;
+    if (SYSTEM.test(name)) continue;
+    list.push({ pid, name, exe, gpu: Math.round(g), cpu: Math.round(cp), flag: flagFor(name, exe) });
+  }
+  list.sort((a, b) => (b.gpu + b.cpu) - (a.gpu + a.cpu));
+  return { list, gpuTotal: Math.round(gpuTotal / n), cpuTotal: Math.round(cpuTotal / n) };
+}
 
 const IGNORE = /^(dwm|csrss|explorer|searchhost|startmenuexperiencehost|shellexperiencehost|textinputhost|applicationframehost|systemsettings|nvcontainer|nvidia overlay|amdrsserv|radeonsoftware|obs64|discord|steamwebhelper|msedgewebview2)$/i;
 
@@ -246,6 +352,7 @@ async function liveCheck({ seconds = 6, ownExe = process.execPath, onTick } = {}
   const proc = new Map();   // pid|luid -> { sum of per-sample max engine-type load, n }
   const adapterLoad = new Map(); // luid -> sum of per-sample busiest engine
   const vram = new Map();
+  const fg = new Map();     // foreground pid -> samples
   let cpuTotal = 0, cpuCoreMax = 0, samples = 0;
 
   try {
@@ -288,6 +395,8 @@ async function liveCheck({ seconds = 6, ownExe = process.execPath, onTick } = {}
       const cores = cpu.filter((x) => x.name !== '_Total').map((x) => Math.min(100, x.value));
       if (total) cpuTotal += Math.min(100, total.value);
       cpuCoreMax += cores.length ? Math.max(...cores) : 0;
+      const fp = gpu.foregroundPid();
+      if (fp) fg.set(fp, (fg.get(fp) || 0) + 1);
       samples++;
       if (onTick) onTick(s + 1, seconds);
     }
@@ -301,7 +410,16 @@ async function liveCheck({ seconds = 6, ownExe = process.execPath, onTick } = {}
     .map(([k, p]) => { const [pid, luid] = k.split('|'); return { pid: Number(pid), luid, load: p.sum / samples }; })
     .sort((a, b) => b.load - a.load);
   let game = null;
-  for (const r of ranked) {
+  // The game is the window in front while measuring; fall back to the busiest GPU user.
+  const ownPid = (pid) => { const exe = win32.exePath(pid) || ''; return !exe || pid === process.pid || path.dirname(exe).toLowerCase() === ownDir; };
+  const front = [...fg.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]).find((pid) => !ownPid(pid));
+  const frontRow = front && ranked.find((r) => r.pid === front && r.load >= 1);
+  if (frontRow) {
+    const exe = win32.exePath(frontRow.pid) || '';
+    const base = path.basename(exe, path.extname(exe));
+    if (!IGNORE.test(base)) game = { ...frontRow, exe, name: base };
+  }
+  for (const r of game ? [] : ranked) {
     if (r.load < 3) break;
     const exe = win32.exePath(r.pid) || '';
     const base = path.basename(exe, path.extname(exe));
@@ -323,6 +441,12 @@ async function liveCheck({ seconds = 6, ownExe = process.execPath, onTick } = {}
   if (!game) {
     return { ...result, verdict: { level: 'info', title: 'Игра не найдена', text: 'Во время замера ни одна программа заметно не нагружала видеокарту. Запустите замер, сразу переключитесь в игру и подвигайтесь по карте.' } };
   }
+  result.others = ranked
+    .filter((r) => r.pid !== game.pid && r.load >= 5 && r.pid !== process.pid)
+    .slice(0, 6)
+    .map((r) => { const exe = win32.exePath(r.pid) || ''; const name = exe ? path.basename(exe, path.extname(exe)) : 'pid ' + r.pid; return { name, exe, load: Math.round(r.load), flag: flagFor(name, exe) }; })
+    .filter((r) => !SYSTEM.test(r.name) && !(r.exe && path.dirname(r.exe).toLowerCase() === ownDir))
+    .slice(0, 4);
   const ad = byLuid.get(game.luid);
   const adLoad = Math.round((adapterLoad.get(game.luid) || 0) / samples);
   const used = vram.get(game.luid) || 0;
@@ -338,6 +462,9 @@ function verdict(r) {
   if (r.vram && r.vram.totalMB && r.vram.usedMB / r.vram.totalMB > 0.92) {
     notes.push(`Видеопамять заполнена (${(r.vram.usedMB / 1024).toFixed(1)} из ${(r.vram.totalMB / 1024).toFixed(0)} ГБ): снизьте качество текстур.`);
   }
+  for (const o of r.others || []) {
+    if (o.flag || o.load >= 15) notes.push(`Пока вы играли, видеокарту грузил ещё ${o.name} (${o.load}%)${o.flag ? ' — ' + o.flag : ''}${o.exe ? ': ' + o.exe : ''}. Если это не ваша программа — проверьте ПК антивирусом.`);
+  }
   if (g.integrated) {
     return { level: 'bad', title: `${g.name} идёт на встроенной графике`, text: `Игру считает ${g.gpu}, а не дискретная видеокарта. Переткните кабель монитора в видеокарту. Если он уже там: Параметры → Система → Дисплей → Графика → ${g.name} → «Высокая производительность» (или функция «Видеокарта для игр» в Буст FPS).`, notes };
   }
@@ -350,4 +477,4 @@ function verdict(r) {
   return { level: 'warn', title: `Видеокарта недогружена: ${g.adapterLoad}%`, text: `${g.gpu} простаивает, значит FPS держит что-то другое. Почти всегда это ограничитель: V-Sync или лимит FPS в настройках игры, «Макс. частота кадров» в панели NVIDIA/AMD, или игра в оконном режиме. Проверьте их и поставьте лимит выше частоты монитора или «без ограничений». Если лимитов нет — игру держит процессор или сам движок (в Unity-играх с большим количеством игроков так бывает часто).`, notes };
 }
 
-module.exports = { systemCheck, liveCheck, systemInfo, nvidiaVersion, verdict };
+module.exports = { systemCheck, liveCheck, backgroundLoad, flagFor, systemInfo, nvidiaVersion, verdict };
