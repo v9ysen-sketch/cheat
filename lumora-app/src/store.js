@@ -17,7 +17,7 @@ function defaults() {
     eraser: { rmb: true, menu: false, key: false, mode: 'hold', keyName: 'Mouse5' },
     binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L' },
     ui: { theme: 'mint', animOn: true, speed: 'normal', bg: '#07090D' },
-    app: { startWin: false, tray: true, notify: true, lang: 'ru' },
+    app: { startWin: false, tray: true, notify: true, lang: 'ru', satMode: 'auto' },
     profile: { nick: '' },
     boost: { games: [], autoPower: true, autoPriority: true, priority: 'high', gameMode: false, noDvr: false, gpuPref: false, backup: {}, gpuDone: [], prevScheme: '' },
     potato: { display: 0, width: 1280, height: 720, resOn: false, autoRes: false, resDevice: '', unityBackup: {} }

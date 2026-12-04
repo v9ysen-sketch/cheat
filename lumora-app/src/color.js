@@ -63,9 +63,13 @@ function identityRamp() {
   return ramp;
 }
 
-/** Map the saturation factor onto a driver range {min, def, max}. */
+/**
+ * Map the saturation factor onto a driver range {min, def, max}. Factor 2
+ * (for example 190% saturation + 170% vibrance, the "Ультра" preset) already
+ * reaches the driver's maximum.
+ */
 function mapSat(factor, r) {
-  if (factor >= 1) return r.def + (r.max - r.def) * clamp((factor - 1) / 2, 0, 1);
+  if (factor >= 1) return r.def + (r.max - r.def) * clamp(factor - 1, 0, 1);
   return r.min + (r.def - r.min) * factor;
 }
 
@@ -75,6 +79,27 @@ function mapHue(deg, r) {
   return k >= 0 ? r.def + (r.max - r.def) * k : r.def + (r.def - r.min) * k;
 }
 
+/**
+ * Saturation + hue as a 5x5 matrix for the Magnification API (row vectors:
+ * out_j = sum_i in_i * M[i][j]). Same maths as the preview in the app.
+ */
+function satHueMatrix5(v) {
+  const s = satFactor(v), w = [0.2126, 0.7152, 0.0722];
+  const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (1 - s) * w[j] + (i === j ? s : 0)));
+  const a = v.hue * Math.PI / 180, c = Math.cos(a), n = Math.sin(a);
+  const H = [
+    [0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928],
+    [0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283],
+    [0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072]
+  ];
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; // M = H * S (column-vector form)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) M[i][j] += H[i][k] * S[k][j];
+  const out = new Array(25).fill(0);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out[i * 5 + j] = M[j][i]; // transpose
+  out[18] = 1; out[24] = 1;
+  return out;
+}
+
 function cssFilter(v) {
   const s = satFactor(v);
   const warm = Math.max(0, v.temp) / 140;
@@ -82,4 +107,4 @@ function cssFilter(v) {
   return `saturate(${s.toFixed(2)}) hue-rotate(${v.hue + cool}deg) sepia(${warm.toFixed(2)}) brightness(${v.bri / 100}) contrast(${v.con / 100})`;
 }
 
-module.exports = { NEUTRAL, PRESETS, clamp, isNeutralTone, satFactor, buildRamp, identityRamp, mapSat, mapHue, cssFilter };
+module.exports = { NEUTRAL, PRESETS, clamp, isNeutralTone, satFactor, buildRamp, identityRamp, mapSat, mapHue, cssFilter, satHueMatrix5 };

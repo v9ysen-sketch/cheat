@@ -163,9 +163,10 @@
     const parts = [];
     if (st.platform !== 'win32') parts.push('<span>Режим просмотра: драйверы доступны только в Windows</span>');
     else {
-      if (mon.nvidia) parts.push('<span class="ok">Насыщенность и оттенок: NVIDIA</span>');
-      else if (st.amd) parts.push('<span class="ok">Насыщенность и оттенок: AMD</span>');
-      else parts.push('<span>Насыщенность и оттенок недоступны для этой видеокарты</span>');
+      if (st.satPath === 'filter') parts.push(st.filter === 'failed' ? '<span class="warn">Экранный фильтр не включился</span>' : '<span class="ok">Насыщенность и оттенок: экранный фильтр</span>');
+      else if (mon.nvidia) parts.push('<span class="ok">Насыщенность и оттенок: драйвер NVIDIA</span>');
+      else if (st.amd) parts.push('<span class="ok">Насыщенность и оттенок: драйвер AMD</span>');
+      else parts.push('<span>Драйвер не управляет насыщенностью этого монитора</span>');
       if (mon.gamma === 'ok') parts.push('<span class="ok">RGB, гамма, яркость: применены</span>');
       else if (mon.gamma === 'limited') parts.push('<span class="warn">Windows ослабил RGB/гамму: значения слишком далеко от стандарта</span>');
       else if (mon.gamma === 'failed') parts.push('<span class="warn">Windows не принял RGB/гамму</span>');
@@ -242,8 +243,10 @@
         <div class="between"><h2>Настройка</h2>${seg('Режим', [['color', 'Цвет'], ['tone', 'Тон']], 'pickTab', s.tab)}</div>
         <p class="note">Двойной клик по ползунку возвращает его к стандартному значению.</p>
         ${sliderDefs(v).map((d) => sliderHtml(d, v[d[0]], 'colorSlider')).join('')}
+        <div class="between"><span class="small" style="font-weight:600">Насыщенность через</span>${seg('Способ насыщенности', [['auto', 'Авто'], ['driver', 'Драйвер'], ['filter', 'Экранный фильтр']], 'satMode', s.app.satMode || 'auto')}</div>
+        <p class="note">${{ auto: 'Авто: драйвер NVIDIA/AMD, если он есть, иначе экранный фильтр.', driver: 'Драйвер: как в панели NVIDIA/AMD, работает и в полноэкранных играх. Сильнее максимума драйвера не бывает.', filter: 'Экранный фильтр: работает на любой видеокарте, бывает сильнее драйвера и выглядит точно как превью. Один на все мониторы (берёт настройки дисплея 1), в эксклюзивном полноэкранном режиме игры не действует.' }[s.app.satMode || 'auto']}</p>
         <label class="check"><input type="checkbox" ${s.app.startWin ? 'checked' : ''} data-change="startWin"><span>Запускать вместе с Windows</span></label>
-        <p class="note">Насыщенность и оттенок меняются через драйвер видеокарты, остальное через гамма-таблицу Windows. В файлы и память игр программа не вмешивается.</p>
+        <p class="note">RGB, температура, яркость, контраст и гамма меняются через гамма-таблицу Windows. В файлы и память игр программа не вмешивается.</p>
         <button type="button" class="btn" style="margin-top:auto" data-act="resetAll">Сбросить к стандарту</button>
       </section>
       <section class="card wide">
@@ -654,6 +657,7 @@
     pickDisplay: (i) => update({ activeDisplay: Number(i) }),
     toggleDisplay: () => setDisplayValues({ on: !(cfg().on !== false) }),
     pickTab: (t) => update({ tab: t }),
+    satMode: (m) => update({ app: { satMode: m } }),
     pickGame: (g) => update({ game: g }),
     resetAll: () => setDisplayValues({ ...NEUTRAL, preset: 'stock' }),
     applyPreset: (id) => { const p = S.presets.find((x) => x.id === id); if (p) setDisplayValues({ ...p.v, preset: p.id, on: true }); },

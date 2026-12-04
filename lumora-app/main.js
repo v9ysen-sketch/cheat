@@ -159,7 +159,7 @@ function applySettings(patch) {
   const prevStartWin = before.app.startWin;
   store.patch(patch);
   const s = store.get();
-  if ('displays' in patch || 'activeDisplay' in patch) applyAll();
+  if ('displays' in patch || 'activeDisplay' in patch || 'app' in patch) applyAll();
   if ('ch' in patch || 'reticle' in patch || 'eraser' in patch) syncOverlay(false);
   if (JSON.stringify(s.binds) !== prevBinds) registerBinds();
   if (s.app.startWin !== prevStartWin) setLoginItem();

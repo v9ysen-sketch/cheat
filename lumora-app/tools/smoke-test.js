@@ -30,6 +30,13 @@ if (mons[0]) {
 step('key state (right mouse)', () => win32.isKeyDown(0x02));
 step('cursor visible', () => win32.isCursorVisible());
 step('vk codes', () => [win32.vkFor('Mouse5'), win32.vkFor('F8'), win32.vkFor('Q')]);
+step('magnification filter set + reset', () => {
+  const mag = require('../src/native/mag');
+  const v = { ...C.NEUTRAL, sat: 190, vib: 170 };
+  const ok = mag.setMatrix(C.satHueMatrix5(v));
+  mag.reset();
+  return { ok, reason: mag.reason() };
+});
 step('nvapi init', () => ({ ok: !!nvapi.init(), reason: nvapi.reason() }));
 if (mons[0]) step('nvapi dvc info', () => nvapi.dvcInfo(mons[0].device));
 step('adl init', () => ({ ok: !!adl.init(), reason: adl.reason() }));

@@ -4,6 +4,7 @@
 const win32 = require('./native/win32');
 const nvapi = require('./native/nvapi');
 const adl = require('./native/adl');
+const mag = require('./native/mag');
 const C = require('./color');
 
 class ColorEngine {
@@ -33,6 +34,14 @@ class ColorEngine {
   apply(settings) {
     const list = [];
     let anyNv = false;
+    // How saturation and hue are applied: 'auto' = driver when the GPU has one,
+    // otherwise the screen filter; 'driver'; 'filter' = Magnification API.
+    const mode = (settings.app && settings.app.satMode) || 'auto';
+    const prim = this.monitors[0];
+    const primNv = prim && (this.original.get(prim.device) || {}).dvc;
+    const driverAvail = !!primNv || this.status.amd;
+    const useFilter = mode === 'filter' || (mode === 'auto' && !driverAvail);
+    const useDriver = !useFilter;
     this.monitors.forEach((m, i) => {
       const cfg = settings.displays[i] || C.NEUTRAL;
       const v = cfg.on ? cfg : C.NEUTRAL;
@@ -57,9 +66,9 @@ class ColorEngine {
         const info = orig.dvc;
         if (info) {
           st.nvidia = true; anyNv = true;
-          const neutralSat = !cfg.on || C.satFactor(v) === 1;
+          const neutralSat = !useDriver || !cfg.on || C.satFactor(v) === 1;
           nvapi.setDvc(m.device, neutralSat ? info.cur : C.mapSat(C.satFactor(v), info));
-          if (orig.hue) nvapi.setHue(m.device, !cfg.on || v.hue === 0 ? orig.hue.cur : orig.hue.cur + v.hue);
+          if (orig.hue) nvapi.setHue(m.device, !useDriver || !cfg.on || v.hue === 0 ? orig.hue.cur : orig.hue.cur + v.hue);
         }
       } catch (e) { /* driver call failed: leave as is */ }
       list.push(st);
@@ -68,12 +77,23 @@ class ColorEngine {
     // AMD: ADL settings follow display 1.
     if (this.status.amd) {
       const cfg = settings.displays[0] || C.NEUTRAL;
-      const v = cfg.on ? cfg : C.NEUTRAL;
+      const v = cfg.on && useDriver ? cfg : C.NEUTRAL;
       try {
         adl.setAll(adl.COLOR.SATURATION, (r) => C.mapSat(C.satFactor(v), r));
         adl.setAll(adl.COLOR.HUE, (r) => C.mapHue(v.hue, r));
       } catch (e) { /* ignore */ }
     }
+
+    // Screen filter: one matrix for the whole desktop, from display 1's settings.
+    this.status.filter = '';
+    if (useFilter) {
+      const cfg = settings.displays[0] || C.NEUTRAL;
+      const v = cfg.on ? cfg : C.NEUTRAL;
+      if (C.satFactor(v) === 1 && v.hue === 0) mag.reset();
+      else { try { this.status.filter = mag.setMatrix(C.satHueMatrix5(v)) ? 'ok' : 'failed'; } catch (e) { this.status.filter = 'failed'; } }
+    } else mag.reset();
+    this.status.satPath = useFilter ? 'filter' : (driverAvail ? 'driver' : 'none');
+    this.status.satMode = mode;
 
     this.status.monitors = list;
     this.status.nvidia = anyNv;
@@ -94,6 +114,7 @@ class ColorEngine {
       } catch (e) { /* ignore */ }
     }
     adl.close();
+    mag.reset();
   }
 }
 
