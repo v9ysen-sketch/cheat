@@ -304,13 +304,17 @@ async function backgroundLoad({ seconds = 3, ownExe = process.execPath } = {}) {
       for (const [pid, v] of perPid) gpuBy.set(pid, (gpuBy.get(pid) || 0) + v);
       gpuTotal += perEngine.size ? Math.min(100, Math.max(...perEngine.values())) : 0;
       const pidOf = new Map((res[PID] || []).map((x) => [x.name, Math.round(x.value)]));
+      let busy = 0;
       for (const it of res[PCPU] || []) {
-        if (it.name === '_Total') { cpuTotal += Math.min(100, (it.value / cores)); continue; }
-        if (SYSTEM.test(it.name.replace(/#\d+$/, ''))) continue;
+        const base = it.name.replace(/#\d+$/, '');
+        if (it.name === '_Total' || /^idle$/i.test(base)) continue; // _Total includes the Idle process
+        busy += it.value / cores;
+        if (SYSTEM.test(base)) continue;
         const pid = pidOf.get(it.name);
         if (!pid) continue;
         cpuBy.set(pid, (cpuBy.get(pid) || 0) + it.value / cores);
       }
+      cpuTotal += Math.min(100, busy);
       n++;
     }
   } finally { c.close(); }
