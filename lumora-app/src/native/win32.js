@@ -32,7 +32,24 @@ function load() {
     ptScreenPos: POINT
   });
 
+  koffi.alias('HWND', HANDLE);
+  koffi.struct('DEVMODEW', {
+    dmDeviceName: koffi.array('char16_t', 32, 'String'),
+    dmSpecVersion: 'uint16', dmDriverVersion: 'uint16', dmSize: 'uint16', dmDriverExtra: 'uint16',
+    dmFields: 'uint32',
+    dmPositionX: 'int32', dmPositionY: 'int32', dmDisplayOrientation: 'uint32', dmDisplayFixedOutput: 'uint32',
+    dmColor: 'int16', dmDuplex: 'int16', dmYResolution: 'int16', dmTTOption: 'int16', dmCollate: 'int16',
+    dmFormName: koffi.array('char16_t', 32, 'String'),
+    dmLogPixels: 'uint16',
+    dmBitsPerPel: 'uint32', dmPelsWidth: 'uint32', dmPelsHeight: 'uint32',
+    dmDisplayFlags: 'uint32', dmDisplayFrequency: 'uint32',
+    dmICMMethod: 'uint32', dmICMIntent: 'uint32', dmMediaType: 'uint32', dmDitherType: 'uint32',
+    dmReserved1: 'uint32', dmReserved2: 'uint32', dmPanningWidth: 'uint32', dmPanningHeight: 'uint32'
+  });
+
   const MonitorEnumProc = koffi.proto('bool __stdcall MonitorEnumProc(HMONITOR hMon, HDC hdc, RECT *rc, intptr_t data)');
+  const WndEnumProc = koffi.proto('bool __stdcall WndEnumProc(HWND hwnd, intptr_t data)');
+  const kernel32 = koffi.load('kernel32.dll');
 
   api = {
     MONITORINFO_SIZE: koffi.sizeof('MONITORINFOEXW'),
@@ -45,7 +62,20 @@ function load() {
     DeleteDC: gdi32.func('bool __stdcall DeleteDC(HDC hdc)'),
     GetDeviceGammaRamp: gdi32.func('bool __stdcall GetDeviceGammaRamp(HDC hdc, _Out_ uint16_t *ramp)'),
     SetDeviceGammaRamp: gdi32.func('bool __stdcall SetDeviceGammaRamp(HDC hdc, uint16_t *ramp)'),
-    MonitorEnumProc
+    EnumWindows: user32.func('bool __stdcall EnumWindows(WndEnumProc *cb, intptr_t data)'),
+    IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(HWND hwnd)'),
+    GetWindowTextW: user32.func('int __stdcall GetWindowTextW(HWND hwnd, _Out_ char16_t *buf, int max)'),
+    GetWindowThreadProcessId: user32.func('uint32_t __stdcall GetWindowThreadProcessId(HWND hwnd, _Out_ uint32_t *pid)'),
+    EnumDisplaySettingsW: user32.func('bool __stdcall EnumDisplaySettingsW(const char16_t *device, uint32_t mode, _Inout_ DEVMODEW *dm)'),
+    ChangeDisplaySettingsExW: user32.func('long __stdcall ChangeDisplaySettingsExW(const char16_t *device, DEVMODEW *dm, HWND hwnd, uint32_t flags, void *param)'),
+    OpenProcess: kernel32.func('HANDLE __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'),
+    CloseHandle: kernel32.func('bool __stdcall CloseHandle(HANDLE h)'),
+    QueryFullProcessImageNameW: kernel32.func('bool __stdcall QueryFullProcessImageNameW(HANDLE h, uint32_t flags, _Out_ uint8_t *buf, _Inout_ uint32_t *size)'),
+    SetPriorityClass: kernel32.func('bool __stdcall SetPriorityClass(HANDLE h, uint32_t cls)'),
+    GetPriorityClass: kernel32.func('uint32_t __stdcall GetPriorityClass(HANDLE h)'),
+    DEVMODE_SIZE: koffi.sizeof('DEVMODEW'),
+    MonitorEnumProc,
+    WndEnumProc
   };
   return api;
 }
@@ -129,4 +159,113 @@ function vkFor(name) {
   return 0;
 }
 
-module.exports = { isWin, load, listMonitors, getGammaRamp, setGammaRamp, isKeyDown, isCursorVisible, vkFor };
+// ---------- processes ----------
+
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const PROCESS_SET_INFORMATION = 0x0200;
+const PRIORITY = { normal: 0x20, above: 0x8000, high: 0x80 };
+
+function exePath(pid) {
+  const a = load();
+  if (!a) return '';
+  const h = a.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+  if (!h) return '';
+  try {
+    const buf = Buffer.alloc(2048);
+    const size = [1024];
+    if (!a.QueryFullProcessImageNameW(h, 0, buf, size)) return '';
+    return buf.toString('utf16le', 0, size[0] * 2);
+  } finally { a.CloseHandle(h); }
+}
+
+/** Visible top-level windows with a title: [{ pid, title, path }]. */
+function listWindows() {
+  const a = load();
+  if (!a) return [];
+  const out = [];
+  a.EnumWindows((hwnd) => {
+    if (!a.IsWindowVisible(hwnd)) return true;
+    const buf = Buffer.alloc(512);
+    const n = a.GetWindowTextW(hwnd, buf, 256);
+    if (n <= 0) return true;
+    const pid = [0];
+    a.GetWindowThreadProcessId(hwnd, pid);
+    out.push({ pid: pid[0], title: buf.toString('utf16le', 0, n * 2) });
+    return true;
+  }, 0);
+  const paths = new Map();
+  for (const w of out) {
+    if (!paths.has(w.pid)) paths.set(w.pid, exePath(w.pid));
+    w.path = paths.get(w.pid);
+  }
+  return out.filter((w) => w.path);
+}
+
+/** Sets a process priority ('normal' | 'above' | 'high'). Anti-cheat protected games may refuse. */
+function setPriority(pid, level) {
+  const a = load();
+  if (!a) return false;
+  const h = a.OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+  if (!h) return false;
+  try { return a.SetPriorityClass(h, PRIORITY[level] || PRIORITY.normal); } finally { a.CloseHandle(h); }
+}
+
+// ---------- display modes ----------
+
+const ENUM_CURRENT_SETTINGS = 0xFFFFFFFF;
+const DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+const CDS_FULLSCREEN = 0x4;
+
+function blankMode(a) {
+  return {
+    dmDeviceName: '', dmSpecVersion: 0, dmDriverVersion: 0, dmSize: a.DEVMODE_SIZE, dmDriverExtra: 0, dmFields: 0,
+    dmPositionX: 0, dmPositionY: 0, dmDisplayOrientation: 0, dmDisplayFixedOutput: 0,
+    dmColor: 0, dmDuplex: 0, dmYResolution: 0, dmTTOption: 0, dmCollate: 0, dmFormName: '', dmLogPixels: 0,
+    dmBitsPerPel: 0, dmPelsWidth: 0, dmPelsHeight: 0, dmDisplayFlags: 0, dmDisplayFrequency: 0,
+    dmICMMethod: 0, dmICMIntent: 0, dmMediaType: 0, dmDitherType: 0, dmReserved1: 0, dmReserved2: 0, dmPanningWidth: 0, dmPanningHeight: 0
+  };
+}
+
+function currentMode(device) {
+  const a = load();
+  if (!a) return null;
+  const dm = blankMode(a);
+  if (!a.EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, dm)) return null;
+  return { width: dm.dmPelsWidth, height: dm.dmPelsHeight, hz: dm.dmDisplayFrequency, bits: dm.dmBitsPerPel };
+}
+
+/** Every mode the monitor supports: [{ width, height, hz, bits }]. */
+function listModes(device) {
+  const a = load();
+  if (!a) return [];
+  const out = [];
+  for (let i = 0; i < 2000; i++) {
+    const dm = blankMode(a);
+    if (!a.EnumDisplaySettingsW(device, i, dm)) break;
+    out.push({ width: dm.dmPelsWidth, height: dm.dmPelsHeight, hz: dm.dmDisplayFrequency, bits: dm.dmBitsPerPel });
+  }
+  return out;
+}
+
+/** Temporarily switches resolution (not saved by Windows). Returns the DISP_CHANGE code, 0 = success. */
+function setResolution(device, width, height, hz) {
+  const a = load();
+  if (!a) return -1;
+  const dm = blankMode(a);
+  dm.dmPelsWidth = width; dm.dmPelsHeight = height;
+  dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+  if (hz) { dm.dmDisplayFrequency = hz; dm.dmFields |= DM_DISPLAYFREQUENCY; }
+  return a.ChangeDisplaySettingsExW(device, dm, null, CDS_FULLSCREEN, null);
+}
+
+/** Back to the resolution saved in Windows settings. */
+function resetResolution(device) {
+  const a = load();
+  if (!a) return -1;
+  return a.ChangeDisplaySettingsExW(device, null, null, 0, null);
+}
+
+module.exports = {
+  isWin, load, listMonitors, getGammaRamp, setGammaRamp, isKeyDown, isCursorVisible, vkFor,
+  listWindows, exePath, setPriority, currentMode, listModes, setResolution, resetResolution
+};

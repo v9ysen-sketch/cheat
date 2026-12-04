@@ -9,6 +9,12 @@ contextBridge.exposeInMainWorld('lumora', {
   open: (url) => ipcRenderer.invoke('shell:open', url),
   refreshDisplays: () => ipcRenderer.invoke('displays:refresh'),
   analyze: (display, goal) => ipcRenderer.invoke('screen:analyze', { display, goal }),
+  boostApps: () => ipcRenderer.invoke('boost:apps'),
+  pickExe: () => ipcRenderer.invoke('boost:pickExe'),
+  potatoModes: () => ipcRenderer.invoke('potato:modes'),
+  unityScan: () => ipcRenderer.invoke('potato:unityScan'),
+  unitySet: (key, name, mode) => ipcRenderer.invoke('potato:unitySet', { key, name, mode }),
+  onBoost: (cb) => ipcRenderer.on('boost:status', (_e, s) => cb(s)),
   onState: (cb) => ipcRenderer.on('state:changed', (_e, s) => cb(s)),
   onOverlayConfig: (cb) => ipcRenderer.on('overlay:config', (_e, c) => cb(c)),
   onOverlayVisible: (cb) => ipcRenderer.on('overlay:visible', (_e, v) => cb(v))

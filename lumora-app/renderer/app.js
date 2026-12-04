@@ -7,7 +7,8 @@
   let S = null; // { settings, presets, status, version }
   const ui = {
     page: 'display', split: 50, aiGoal: 'visibility', ai: null, aiBusy: false, aiError: '',
-    listening: null, copied: '', importCode: '', importMsg: '', importOk: true
+    listening: null, copied: '', importCode: '', importMsg: '', importOk: true,
+    apps: null, modes: null, unity: null, unityBusy: false
   };
 
   // ---------- data ----------
@@ -34,6 +35,8 @@
     presets: 'M4 6h16M4 12h16M4 18h10',
     ai: 'M12 3l2.2 5.3L19.5 10.5l-5.3 2.2L12 18l-2.2-5.3L4.5 10.5l5.3-2.2zM19 17l1 2 2 1-2 1-1 2-1-2-2-1 2-1z',
     crosshair: 'M12 3v6M12 15v6M3 12h6M15 12h6',
+    boost: 'M13 2L4 14h7l-1 8 9-12h-7z',
+    potato: 'M7 6c3-4 11-3 12 3s-2 11-8 10S2 13 7 6zM10 10h.01M14 13h.01M11 15.5h.01',
     eraser: 'M5 20h14M8 16l8-8 3 3-8 8H8v-3zM3 3l18 18',
     reticle: 'M12 4a8 8 0 1 1 0 16a8 8 0 0 1 0-16zM12 9v6M9 12h6',
     binds: 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8',
@@ -44,7 +47,7 @@
     about: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM12 11v6M12 7.5v.5',
     legal: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5'
   };
-  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
+  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
   const NAV_GEN = [['account', 'Аккаунт'], ['settings', 'Настройки'], ['about', 'О программе'], ['legal', 'Документы']];
 
   const SCENES = {
@@ -470,6 +473,73 @@
       <div><h3>Сторонние компоненты</h3><p class="muted">Electron (MIT), Koffi (MIT), шрифты Inter и Unbounded (SIL Open Font License).</p></div>
     </section>`;
 
+
+  // ---------- boost & potato ----------
+
+  function boostStatusHtml() {
+    const b = (S.status && S.status.boost) || {};
+    const games = set().boost.games;
+    const parts = [];
+    if (S.status.platform !== 'win32') parts.push('<span>Работает только в Windows</span>');
+    else if (b.running && b.running.length) parts.push(`<span class="ok">Игра запущена: ${esc(b.running.join(', '))} · буст активен</span>`);
+    else parts.push(`<span>${games.length ? 'Ожидание игры' : 'Добавьте игру, чтобы буст включался сам'}</span>`);
+    if (b.power === 'unavailable') parts.push('<span class="warn">Схемы «Высокая производительность» на этом ПК нет</span>');
+    if (b.power === 'failed') parts.push('<span class="warn">Windows не дал сменить схему питания</span>');
+    if (b.priority === 'refused') parts.push('<span class="warn">Игра не разрешила сменить приоритет (защита от читов)</span>');
+    if (b.res === 'failed') parts.push('<span class="warn">Монитор не принял выбранное разрешение</span>');
+    if (b.res === 'ok') parts.push('<span class="ok">Потато-разрешение включено</span>');
+    return `<div class="status" id="boostStatus">${parts.join('')}</div>`;
+  }
+
+  PAGES.boost = () => {
+    const b = set().boost;
+    const item = (k, t, d, extra = '') => `<div class="item"><div style="flex:1 1 320px"><div class="t">${t}</div><div class="d">${d}</div></div><div class="hstack">${extra}${sw(b[k], 'boostToggle', t, false, k)}</div></div>`;
+    return `
+    <section class="card"><h1>Буст FPS</h1><p class="muted" style="max-width:680px">Добавьте свои игры. Когда одна из них запущена, Lumora переводит Windows в режим максимальной производительности, а после выхода из игры всё возвращает. Файлы и память игр не затрагиваются.</p>${boostStatusHtml()}</section>
+    <section class="card">
+      <div class="between"><h2>Игры</h2><div class="hstack"><button type="button" class="btn small" data-act="showApps">${ui.apps ? 'Обновить список' : 'Выбрать из запущенных'}</button><button type="button" class="btn small" data-act="pickExe">Указать .exe</button></div></div>
+      <div class="list">${b.games.length ? b.games.map((g, i) => `<div class="item"><div style="min-width:0"><div class="t">${esc(g.name)}</div><div class="d mono" style="word-break:break-all">${esc(g.path)}</div></div><button type="button" class="btn small" data-act="removeGame" data-arg="${i}">Убрать</button></div>`).join('') : '<p class="note">Пока пусто. Запустите игру и нажмите «Выбрать из запущенных» или укажите её .exe.</p>'}</div>
+      ${ui.apps ? `<div class="card" style="background:var(--side);padding:14px;gap:6px"><h3>Запущенные программы</h3>${ui.apps.length ? ui.apps.map((a, i) => `<div class="between"><div style="min-width:0"><div style="font-weight:600">${esc(a.name)}</div><div class="small muted mono" style="word-break:break-all">${esc(a.path)}</div></div><button type="button" class="btn small" data-act="addApp" data-arg="${i}">Добавить</button></div>`).join('') : '<p class="note">Окон программ не найдено.</p>'}</div>` : ''}
+    </section>
+    <section class="card list" style="gap:0;padding-top:14px;padding-bottom:6px">
+      <h2 style="margin-bottom:4px">Пока игра запущена</h2>
+      ${item('autoPower', 'Схема питания «Высокая производительность»', 'Процессор и видеокарта не сбрасывают частоты. После игры вернётся ваша обычная схема.')}
+      ${item('autoPriority', 'Высокий приоритет игры', 'Windows отдаёт игре больше процессорного времени, чем фоновым программам.', seg('Приоритет', [['above', 'Выше среднего'], ['high', 'Высокий']], 'boostPriority', b.priority))}
+    </section>
+    <section class="card list" style="gap:0;padding-top:14px;padding-bottom:6px">
+      <h2 style="margin-bottom:4px">Настройки Windows</h2>
+      ${item('gameMode', 'Игровой режим Windows', 'Windows не ставит обновления и не запускает фоновые задачи во время игры.')}
+      ${item('noDvr', 'Отключить фоновую запись Xbox Game Bar', 'Запись последних минут игры постоянно тратит ресурсы видеокарты.')}
+      ${item('gpuPref', 'Мощная видеокарта для игр', 'Для ноутбуков с двумя видеокартами: добавленные игры всегда запускаются на дискретной.')}
+      <p class="note" style="padding:12px 0">Эти три настройки сохраняются в Windows. Выключите переключатель, чтобы вернуть прежние значения.</p>
+    </section>`;
+  };
+
+  PAGES.potato = () => {
+    const p = set().potato, mons = monitors();
+    const m = ui.modes;
+    const list = m && m.list.length ? m.list : [{ width: 1920, height: 1080 }, { width: 1600, height: 900 }, { width: 1366, height: 768 }, { width: 1280, height: 720 }, { width: 1024, height: 768 }];
+    const cur = m && m.current;
+    const val = p.width + 'x' + p.height;
+    const opts = list.map((r) => { const k = r.width + 'x' + r.height; const pct = cur && cur.width ? ` · ${Math.round((r.width * r.height) / (cur.width * cur.height) * 100)}% пикселей` : ''; return `<option value="${k}" ${k === val ? 'selected' : ''}>${r.width} × ${r.height}${cur && cur.width === r.width && cur.height === r.height ? ' (сейчас)' : pct}</option>`; }).join('');
+    const item = (k, t, d) => `<div class="item"><div style="flex:1 1 320px"><div class="t">${t}</div><div class="d">${d}</div></div>${sw(p[k], 'potatoToggle', t, false, k)}</div>`;
+    const u = ui.unity;
+    return `
+    <section class="card"><h1>Потато-графика</h1><p class="muted" style="max-width:680px">Максимум FPS ценой картинки: меньше разрешение и самое низкое качество графики. Всё возвращается одной кнопкой.</p>${boostStatusHtml()}</section>
+    <section class="card list" style="gap:0;padding-top:14px;padding-bottom:6px">
+      <div class="between" style="margin-bottom:8px"><h2>Низкое разрешение</h2>${mons.length > 1 ? seg('Монитор', mons.map((x, i) => [i, 'Дисплей ' + (i + 1)]), 'potatoDisplay', p.display) : ''}</div>
+      <div class="item"><div><label for="potatoRes" class="t">Разрешение</label><div class="d">Чем меньше пикселей, тем выше FPS</div></div><select id="potatoRes" class="field" data-change="potatoRes">${opts}</select></div>
+      ${item('resOn', 'Включить сейчас', 'Разрешение меняется сразу и держится, пока переключатель включён.')}
+      ${item('autoRes', 'Автоматически, пока запущена игра', 'Игры берутся из раздела «Буст FPS».')}
+      <p class="note" style="padding:12px 0">Лучше всего работает, когда в игре стоит безрамочный оконный режим: игра рисует меньше пикселей, а монитор растягивает картинку. При выходе из Lumora разрешение возвращается.</p>
+    </section>
+    <section class="card">
+      <div class="between"><h2>Качество в Unity-играх</h2><button type="button" class="btn small" data-act="unityScan" ${ui.unityBusy ? 'disabled' : ''}>${ui.unityBusy ? 'Ищу…' : (u ? 'Искать снова' : 'Найти игры')}</button></div>
+      <p class="note">Lumora находит Unity-игры, которые хранят уровень графики стандартным способом, и ставит им самый низкий. Закройте игру перед изменением: при выходе она перезаписывает настройку. Если игры нет в списке, понизьте графику в её меню.</p>
+      ${u ? (u.games.length ? `<div class="list">${u.games.map((g, i) => `<div class="item"><div style="min-width:0"><div class="t">${esc(g.label)}</div><div class="d">Уровень качества: ${g.value}${g.value === 0 ? ' (минимальный)' : ''}</div></div><div class="hstack"><button type="button" class="btn small primary fill" data-act="unityPotato" data-arg="${i}" ${g.value === 0 ? 'disabled' : ''}>Потато</button>${g.backup !== null && g.backup !== undefined ? `<button type="button" class="btn small" data-act="unityRestore" data-arg="${i}">Вернуть (${g.backup})</button>` : ''}</div></div>`).join('')}</div>` : '<p class="muted">Unity-игр со стандартной настройкой качества не найдено.</p>') : ''}
+    </section>`;
+  };
+
   // ---------- shell ----------
 
   function render() {
@@ -546,8 +616,39 @@
     setTimeout(() => { if (ui.copied === which) { ui.copied = ''; render(); } }, 1600);
   }
 
+  function addGame(g) {
+    const games = set().boost.games;
+    if (games.some((x) => x.path.toLowerCase() === g.path.toLowerCase())) return;
+    update({ boost: { games: games.concat([{ name: g.name, path: g.path }]) } });
+  }
+  function loadModes() {
+    if (!api.potatoModes) return;
+    api.potatoModes().then((m) => { ui.modes = m; if (ui.page === 'potato') render(); });
+  }
+  function unitySet(i, mode) {
+    const g = ui.unity && ui.unity.games[Number(i)];
+    if (!g) return;
+    api.unitySet(g.key, g.name, mode).then(() => api.unityScan()).then((r) => { ui.unity = r; render(); });
+  }
+
   const ACT = {
-    go: (id) => { ui.page = id; ui.listening = null; render(); },
+    go: (id) => { ui.page = id; ui.listening = null; render(); if (id === 'potato' && !ui.modes) loadModes(); },
+
+    showApps: () => api.boostApps().then((a) => { ui.apps = a || []; render(); }),
+    pickExe: () => api.pickExe().then((g) => { if (g) addGame(g); }),
+    addApp: (i) => { const a = ui.apps && ui.apps[Number(i)]; if (a) addGame({ path: a.path, name: a.name }); },
+    removeGame: (i) => { const games = set().boost.games.filter((_, j) => j !== Number(i)); update({ boost: { games } }); },
+    boostToggle: (k) => update({ boost: { [k]: !set().boost[k] } }),
+    boostPriority: (v) => update({ boost: { priority: v } }),
+    potatoToggle: (k) => update({ potato: { [k]: !set().potato[k] } }),
+    potatoDisplay: (i) => { update({ potato: { display: Number(i) } }); ui.modes = null; loadModes(); },
+    unityScan: () => {
+      ui.unityBusy = true; render();
+      api.unityScan().then((r) => { ui.unity = r; ui.unityBusy = false; render(); }).catch(() => { ui.unityBusy = false; render(); });
+    },
+    unityPotato: (i) => unitySet(i, 'potato'),
+    unityRestore: (i) => unitySet(i, 'restore'),
+
     minimize: () => api.minimize(),
     close: () => api.close(),
     pickDisplay: (i) => update({ activeDisplay: Number(i) }),
@@ -624,7 +725,8 @@
   const CHANGE = {
     startWin: (el) => update({ app: { startWin: el.checked } }, false),
     chOutline: (el) => update({ ch: { outline: el.checked } }),
-    chDot: (el) => update({ ch: { dot: el.checked } })
+    chDot: (el) => update({ ch: { dot: el.checked } }),
+    potatoRes: (el) => { const [w, h] = el.value.split('x').map(Number); update({ potato: { width: w, height: h } }); }
   };
 
   const RESET = { hue: 0, sat: 100, vib: 100, temp: 0, r: 100, g: 100, b: 100, bri: 100, con: 100, gam: 100, len: 6, thick: 2, gap: 3, op: 100 };
@@ -696,5 +798,6 @@
   // ---------- boot ----------
 
   api.onState((st) => { S = st; render(); });
+  if (api.onBoost) api.onBoost((b) => { if (!S) return; S.status.boost = b; const el = document.getElementById('boostStatus'); if (el) el.outerHTML = boostStatusHtml(); });
   api.getState().then((st) => { S = st; render(); });
 })();

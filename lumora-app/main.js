@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, nativeImage, screen, shell, Notification, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, nativeImage, screen, shell, Notification, desktopCapturer, dialog } = require('electron');
 const path = require('path');
 const { Store } = require('./src/store');
 const { ColorEngine, analyzeFrame } = require('./src/engine');
 const C = require('./src/color');
 const win32 = require('./src/native/win32');
+const { Boost } = require('./src/boost');
 
 const startHidden = process.argv.includes('--hidden');
 
@@ -17,7 +18,8 @@ if (!app.requestSingleInstanceLock()) {
 
 app.setAppUserModelId('com.lumora.app');
 
-let store, engine, mainWin, overlayWin, tray;
+let store, engine, boost, mainWin, overlayWin, tray;
+let lastBoostStatus = '';
 let quitting = false;
 let bindStatus = {};
 let overlayVisible = null;
@@ -137,7 +139,7 @@ function publicState() {
   return {
     settings: store.get(),
     presets: C.PRESETS,
-    status: { ...engine.status, binds: bindStatus, platform: process.platform },
+    status: { ...engine.status, binds: bindStatus, platform: process.platform, boost: boost ? boost.status : {} },
     version: app.getVersion()
   };
 }
@@ -161,6 +163,8 @@ function applySettings(patch) {
   if ('ch' in patch || 'reticle' in patch || 'eraser' in patch) syncOverlay(false);
   if (JSON.stringify(s.binds) !== prevBinds) registerBinds();
   if (s.app.startWin !== prevStartWin) setLoginItem();
+  if ('boost' in patch) boost.syncToggles().then(() => boost.tick());
+  else if ('potato' in patch) boost.tick();
   updateTray();
   return publicState();
 }
@@ -256,6 +260,17 @@ ipcMain.handle('win:minimize', () => mainWin && mainWin.minimize());
 ipcMain.handle('win:close', () => mainWin && mainWin.close());
 ipcMain.handle('shell:open', (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 ipcMain.handle('displays:refresh', () => { engine.refresh(); applyAll(); syncOverlay(true); return publicState(); });
+ipcMain.handle('boost:apps', () => boost.apps());
+ipcMain.handle('boost:pickExe', async () => {
+  const r = await dialog.showOpenDialog(mainWin, { title: 'Выберите .exe игры', properties: ['openFile'], filters: [{ name: 'Программы', extensions: ['exe'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  return { path: p, name: path.basename(p, path.extname(p)) };
+});
+ipcMain.handle('potato:modes', () => boost.modes());
+ipcMain.handle('potato:unityScan', () => boost.unityScan());
+ipcMain.handle('potato:unitySet', (_e, { key, name, mode }) => boost.unitySet(key, name, mode));
+
 ipcMain.handle('screen:analyze', async (_e, { display, goal }) => {
   const d = displayForMonitor(display || 0);
   // Step aside so the frame shows the game, not Lumora itself.
@@ -281,8 +296,19 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   engine = new ColorEngine();
   applyAll();
+  boost = new Boost(store, {
+    monitors: () => engine.monitors,
+    onDisplayChanged: () => setTimeout(() => { engine.refresh(); applyAll(); syncOverlay(true); }, 900),
+    onStatus: () => {
+      const j = JSON.stringify(boost.status);
+      if (j === lastBoostStatus) return;
+      lastBoostStatus = j;
+      if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('boost:status', boost.status);
+    }
+  });
   createMain();
   createOverlay();
+  boost.start();
   createTray();
   registerBinds();
   setLoginItem();
@@ -296,6 +322,7 @@ app.on('window-all-closed', () => { /* stays in tray */ });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   clearInterval(pollTimer);
+  if (boost) boost.stopSync();
   if (store) store.saveNow();
   if (engine) engine.restore();
 });

@@ -6,7 +6,10 @@ const nvapi = require('../src/native/nvapi');
 const adl = require('../src/native/adl');
 const C = require('../src/color');
 const { ColorEngine } = require('../src/engine');
-const { defaults } = require('../src/store');
+const { defaults, Store } = require('../src/store');
+const { Boost } = require('../src/boost');
+const os = require('os');
+const path = require('path');
 
 let failed = 0;
 function step(name, fn) {
@@ -40,5 +43,36 @@ step('engine apply + restore', () => {
   return st;
 });
 
+step('list windows', () => win32.listWindows().slice(0, 5).map((w) => [w.pid, w.title.slice(0, 30), path.basename(w.path)]));
+step('own priority above -> normal', () => [win32.setPriority(process.pid, 'above'), win32.setPriority(process.pid, 'normal')]);
+if (mons[0]) {
+  step('current display mode', () => win32.currentMode(mons[0].device));
+  step('display modes', () => win32.listModes(mons[0].device).length);
+}
+
+(async () => {
+  const store = new Store(path.join(os.tmpdir(), 'lumora-smoke'));
+  const b = new Boost(store, { monitors: () => mons, onDisplayChanged: () => {}, onStatus: () => {} });
+  async function astep(name, fn) {
+    try { const r = await fn(); console.log('ok   ', name, JSON.stringify(r)); } catch (e) { failed++; console.log('FAIL ', name, e && e.stack); }
+  }
+  await astep('power plan read', async () => ({ active: await b.activeScheme(), boost: await b.boostScheme() }));
+  await astep('boost modes', async () => b.modes().list.slice(0, 3));
+  await astep('apps', async () => b.apps().slice(0, 3).map((a) => a.name));
+  await astep('unity scan', async () => (await b.unityScan()).games.length);
+  await astep('game mode on/off', async () => {
+    store.patch({ boost: { gameMode: true } }); await b.syncToggles();
+    store.patch({ boost: { gameMode: false } }); await b.syncToggles();
+    return store.get().boost.backup;
+  });
+  await astep('detect + activate with own exe as game', async () => {
+    store.patch({ boost: { games: [{ name: 'node', path: process.execPath }], autoPower: false } });
+    return b.findRunning().length;
+  });
+  finish();
+})();
+
+function finish() {
 console.log(failed ? `\n${failed} step(s) failed` : '\nAll bindings answered.');
 process.exit(failed ? 1 : 0);
+}

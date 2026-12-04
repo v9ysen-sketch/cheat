@@ -18,14 +18,16 @@ function defaults() {
     binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L' },
     ui: { theme: 'mint', animOn: true, speed: 'normal', bg: '#07090D' },
     app: { startWin: false, tray: true, notify: true, lang: 'ru' },
-    profile: { nick: '' }
+    profile: { nick: '' },
+    boost: { games: [], autoPower: true, autoPriority: true, priority: 'high', gameMode: false, noDvr: false, gpuPref: false, backup: {}, gpuDone: [], prevScheme: '' },
+    potato: { display: 0, width: 1280, height: 720, resOn: false, autoRes: false, resDevice: '', unityBackup: {} }
   };
 }
 
 function mergeDeep(base, extra) {
   if (Array.isArray(base)) {
     if (!Array.isArray(extra)) return base;
-    return base.map((item, i) => (i < extra.length ? mergeDeep(item, extra[i]) : item)).concat(extra.slice(base.length));
+    return extra.map((item, i) => (i < base.length ? mergeDeep(base[i], item) : item));
   }
   if (base && typeof base === 'object') {
     const out = { ...base };
