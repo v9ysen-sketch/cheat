@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('lumora', {
   potatoModes: () => ipcRenderer.invoke('potato:modes'),
   unityScan: () => ipcRenderer.invoke('potato:unityScan'),
   unitySet: (key, name, mode) => ipcRenderer.invoke('potato:unitySet', { key, name, mode }),
+  mapToggle: () => ipcRenderer.invoke('map:toggle'),
+  mapReload: () => ipcRenderer.invoke('map:reload'),
   diagSystem: () => ipcRenderer.invoke('diag:system'),
   diagLive: (opts) => ipcRenderer.invoke('diag:live', opts),
   onDiagProgress: (cb) => ipcRenderer.on('diag:progress', (_e, p) => cb(p)),

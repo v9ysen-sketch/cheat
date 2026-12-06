@@ -28,6 +28,8 @@ let eraserToggled = false;
 let eraserKeyWasDown = false;
 let pollTimer = null;
 let liveRunning = false;
+let mapWin = null;
+let mapUrlLoaded = '';
 
 const asset = (f) => path.join(__dirname, 'assets', f);
 
@@ -135,6 +137,58 @@ function setOverlayVisible(v) {
   overlayWin.webContents.send('overlay:visible', v);
 }
 
+// ---------- map over the game ----------
+// A plain browser window with a web map (by default the fan map at robrun.info),
+// shown above the game on a hotkey. It is the site itself, nothing is copied.
+
+const safeUrl = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
+
+function mapBounds() {
+  const s = store.get();
+  const d = displayForMonitor(s.map.display);
+  const k = Math.max(40, Math.min(100, Number(s.map.size) || 80)) / 100;
+  const w = Math.round(d.workArea.width * k), h = Math.round(d.workArea.height * k);
+  return { x: d.workArea.x + Math.round((d.workArea.width - w) / 2), y: d.workArea.y + Math.round((d.workArea.height - h) / 2), width: w, height: h };
+}
+
+function createMapWin() {
+  mapWin = new BrowserWindow({
+    ...mapBounds(), frame: false, show: false, skipTaskbar: true, alwaysOnTop: true, fullscreenable: false,
+    backgroundColor: '#0B0F14', title: 'Lumora — карта',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:lumora-map' }
+  });
+  mapWin.setAlwaysOnTop(true, 'screen-saver');
+  mapWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mapWin.removeMenu();
+  const wc = mapWin.webContents;
+  wc.setWindowOpenHandler(({ url }) => { if (safeUrl(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => { if (!safeUrl(url)) e.preventDefault(); });
+  wc.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); hideMap(); } });
+  wc.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  mapWin.on('closed', () => { mapWin = null; mapUrlLoaded = ''; });
+}
+
+function syncMap() {
+  if (!mapWin) return;
+  const s = store.get();
+  mapWin.setOpacity(Math.max(0.3, Math.min(1, (Number(s.map.opacity) || 100) / 100)));
+  mapWin.setBounds(mapBounds());
+  const url = safeUrl(s.map.url);
+  if (url && url !== mapUrlLoaded) { mapUrlLoaded = url; mapWin.loadURL(url).catch(() => {}); }
+}
+
+function showMap() {
+  if (!safeUrl(store.get().map.url)) { notify('Укажите адрес карты (https://…) в разделе «Карта»'); return; }
+  if (!mapWin) createMapWin();
+  syncMap();
+  mapWin.show();
+  mapWin.setAlwaysOnTop(true, 'screen-saver');
+  mapWin.focus();
+}
+
+function hideMap() { if (mapWin && mapWin.isVisible()) mapWin.hide(); }
+function toggleMap() { if (mapWin && mapWin.isVisible()) hideMap(); else showMap(); }
+
 // ---------- state ----------
 
 function publicState() {
@@ -165,6 +219,7 @@ function applySettings(patch) {
   if ('ch' in patch || 'reticle' in patch || 'eraser' in patch) syncOverlay(false);
   if (JSON.stringify(s.binds) !== prevBinds) registerBinds();
   if (s.app.startWin !== prevStartWin) setLoginItem();
+  if ('map' in patch) syncMap();
   if ('boost' in patch) boost.syncToggles().then(() => boost.tick());
   else if ('potato' in patch) boost.tick();
   updateTray();
@@ -218,7 +273,7 @@ function registerBinds() {
   globalShortcut.unregisterAll();
   bindStatus = {};
   const s = store.get();
-  const actions = { toggle: toggleColor, next: () => stepPreset(1), prev: () => stepPreset(-1), ch: toggleCrosshair, show: showMain };
+  const actions = { toggle: toggleColor, next: () => stepPreset(1), prev: () => stepPreset(-1), ch: toggleCrosshair, show: showMain, map: toggleMap };
   for (const [id, fn] of Object.entries(actions)) {
     const key = s.binds[id];
     if (!key) { bindStatus[id] = 'none'; continue; }
@@ -239,6 +294,7 @@ function updateTray() {
     { type: 'separator' },
     { label: 'Цвет', type: 'checkbox', checked: colorOn, click: toggleColor },
     { label: 'Прицел', type: 'checkbox', checked: s.ch.on, click: toggleCrosshair },
+    { label: 'Карта поверх игры', click: toggleMap },
     { label: 'Следующий пресет', click: () => stepPreset(1) },
     { type: 'separator' },
     { label: 'Выход', click: () => { quitting = true; app.quit(); } }
@@ -273,6 +329,8 @@ ipcMain.handle('potato:modes', () => boost.modes());
 ipcMain.handle('potato:unityScan', () => boost.unityScan());
 ipcMain.handle('potato:unitySet', (_e, { key, name, mode }) => boost.unitySet(key, name, mode));
 
+ipcMain.handle('map:toggle', () => { toggleMap(); return !!(mapWin && mapWin.isVisible()); });
+ipcMain.handle('map:reload', () => { if (mapWin) { mapUrlLoaded = ''; syncMap(); } });
 ipcMain.handle('diag:system', () => diag.systemCheck({ monitors: engine.monitors, engine: engine.status, overlay: store.get().ch.on, games: store.get().boost.games }));
 
 // Live check: Lumora steps aside, waits for the user to return to the game,
@@ -345,7 +403,7 @@ app.whenReady().then(() => {
   setLoginItem();
   screen.on('display-added', () => { engine.refresh(); applyAll(); syncOverlay(true); pushState(); });
   screen.on('display-removed', () => { engine.refresh(); applyAll(); syncOverlay(true); pushState(); });
-  screen.on('display-metrics-changed', () => syncOverlay(true));
+  screen.on('display-metrics-changed', () => { syncOverlay(true); syncMap(); });
 });
 
 app.on('before-quit', () => { quitting = true; });

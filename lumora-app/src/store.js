@@ -15,11 +15,12 @@ function defaults() {
     ch: { on: false, type: 'cross', color: '#2DE2B6', len: 6, thick: 2, gap: 3, op: 100, outline: true, dot: false, display: 0 },
     reticle: 'none',
     eraser: { rmb: true, menu: false, key: false, mode: 'hold', keyName: 'Mouse5' },
-    binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L' },
+    binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L', map: 'F6' },
     ui: { theme: 'mint', animOn: true, speed: 'normal', bg: '#07090D' },
     app: { startWin: false, tray: true, notify: true, lang: 'ru', satMode: 'auto' },
     profile: { nick: '' },
     boost: { games: [], autoPower: true, autoPriority: true, priority: 'high', gameMode: false, noDvr: false, gpuPref: false, backup: {}, gpuDone: [], prevScheme: '' },
+    map: { url: 'https://robrun.info/map/', opacity: 96, size: 80, display: 0 },
     potato: { display: 0, width: 1280, height: 720, resOn: false, autoRes: false, resDevice: '', unityBackup: {} }
   };
 }

@@ -38,6 +38,7 @@
     boost: 'M13 2L4 14h7l-1 8 9-12h-7z',
     potato: 'M7 6c3-4 11-3 12 3s-2 11-8 10S2 13 7 6zM10 10h.01M14 13h.01M11 15.5h.01',
     diag: 'M3 12h4l3-8 4 16 3-8h4',
+    map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
     eraser: 'M5 20h14M8 16l8-8 3 3-8 8H8v-3zM3 3l18 18',
     reticle: 'M12 4a8 8 0 1 1 0 16a8 8 0 0 1 0-16zM12 9v6M9 12h6',
     binds: 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8',
@@ -48,7 +49,7 @@
     about: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM12 11v6M12 7.5v.5',
     legal: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5'
   };
-  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['diag', 'Диагностика'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
+  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['diag', 'Диагностика'], ['map', 'Карта'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
   const NAV_GEN = [['account', 'Аккаунт'], ['settings', 'Настройки'], ['about', 'О программе'], ['legal', 'Документы']];
 
   const SCENES = {
@@ -70,7 +71,7 @@
     ['mildot', 'Мил-дот', 'Метки для оценки расстояния', 'M10 55h90M55 10v90M25 52v6M40 52v6M70 52v6M85 52v6M52 25h6M52 40h6M52 70h6M52 85h6'],
     ['corners', 'Уголки', 'Рамка вокруг центра', 'M30 42V30h12M68 30h12v12M80 68v12H68M42 80H30V68']
   ];
-  const BIND_ROWS = [['toggle', 'Вкл/выкл цвет'], ['next', 'Следующий пресет'], ['prev', 'Предыдущий пресет'], ['ch', 'Вкл/выкл прицел'], ['show', 'Показать окно Lumora']];
+  const BIND_ROWS = [['toggle', 'Вкл/выкл цвет'], ['next', 'Следующий пресет'], ['prev', 'Предыдущий пресет'], ['ch', 'Вкл/выкл прицел'], ['show', 'Показать окно Lumora'], ['map', 'Карта поверх игры']];
   const CH_COLORS = [['#2DE2B6', 'Мятный'], ['#FF3B5C', 'Красный'], ['#FFE14D', 'Жёлтый'], ['#FFFFFF', 'Белый'], ['#4DA8FF', 'Голубой'], ['#C86BFF', 'Фиолетовый']];
 
   // ---------- helpers ----------
@@ -586,6 +587,22 @@
       <p class="note" style="margin-top:12px">Сам FPS Lumora не измеряет — включите счётчик в Steam (Настройки → В игре → Счётчик кадров) и сравните до и после исправлений.</p>`;
   }
 
+  PAGES.map = () => {
+    const m = set().map, mons = monitors(), key = set().binds.map;
+    const urlOk = /^https:\/\//i.test(m.url || '');
+    return `
+    <section class="card"><h1>Карта</h1><p class="muted" style="max-width:700px">Открывает веб-карту поверх игры по клавише <kbd>${esc(key || 'нет')}</kbd>. По умолчанию это интерактивная карта фанатской вики robrun.info: банкоматы, точки груза, торговцы, комнаты по ключу. Карта загружается прямо с их сайта, поэтому всегда свежая. Сайт не связан с Kefir и Lumora.</p>
+      <div class="hstack" style="margin-top:6px"><button type="button" class="btn primary fill" data-act="mapToggle" ${urlOk ? '' : 'disabled'}>Показать / скрыть карту</button><button type="button" class="btn small" data-act="mapReload">Обновить страницу</button><button type="button" class="btn small" data-act="go" data-arg="binds">Сменить клавишу</button></div>
+    </section>
+    <section class="card list" style="gap:0;padding-top:6px;padding-bottom:6px">
+      <div class="item"><div style="flex:1 1 320px"><label class="t" for="mapUrl">Адрес карты</label><div class="d ${urlOk ? '' : 'warn'}">${urlOk ? 'Можно указать любую карту в интернете, начинающуюся с https://' : 'Адрес должен начинаться с https://'}</div></div><input id="mapUrl" class="field" style="flex:1 1 320px" value="${esc(m.url || '')}" data-change="mapUrl" spellcheck="false"></div>
+      <div class="item"><div><div class="t">Размер окна</div><div class="d">Доля экрана, по центру</div></div>${seg('Размер карты', [[60, '60%'], [80, '80%'], [100, 'Весь экран']], 'mapSize', m.size)}</div>
+      <div class="item"><div><label class="t" for="mapOpacity">Прозрачность</label><div class="d">Чтобы видеть игру сквозь карту</div></div><div class="hstack" style="flex:1 1 260px"><input id="mapOpacity" type="range" min="40" max="100" value="${m.opacity}" data-input="mapOpacity" style="flex:1"><span id="val-mapOpacity" class="small" style="min-width:40px;text-align:right">${m.opacity}%</span></div></div>
+      ${mons.length > 1 ? `<div class="item"><div><div class="t">Монитор</div></div>${seg('Монитор карты', mons.map((x, i) => [i, 'Дисплей ' + (i + 1)]), 'mapDisplay', m.display)}</div>` : ''}
+    </section>
+    <section class="card"><h2>Как пользоваться</h2><p class="note" style="line-height:1.6">В игре нажмите <kbd>${esc(key || 'нет')}</kbd> — карта откроется поверх. Ещё раз ${esc(key || '')} или Esc — скроется и вернёт вас в игру. Карту можно двигать и приближать мышью. Поверх игры окна видны в оконном и безрамочном режимах; в «эксклюзивном» полноэкранном режиме Windows может его не показать — переключите игру в «Безрамочное окно».</p></section>`;
+  };
+
   PAGES.diag = () => {
     const d = ui.diag;
     const sorted = d && d.checks ? d.checks.slice().sort((a, b) => (ORDER[a.level] ?? 9) - (ORDER[b.level] ?? 9)) : [];
@@ -711,6 +728,10 @@
     unityPotato: (i) => unitySet(i, 'potato'),
     unityRestore: (i) => unitySet(i, 'restore'),
 
+    mapToggle: () => api.mapToggle && api.mapToggle(),
+    mapReload: () => api.mapReload && api.mapReload(),
+    mapSize: (v) => update({ map: { size: Number(v) } }),
+    mapDisplay: (v) => update({ map: { display: Number(v) } }),
     diagRun: () => {
       ui.diagBusy = true; render();
       api.diagSystem().then((r) => { ui.diag = r; ui.diagBusy = false; render(); }).catch(() => { ui.diagBusy = false; ui.diag = { checks: [{ level: 'warn', title: 'Проверка не удалась', detail: 'Windows не ответил на запрос.' }], summary: { bad: 0, warn: 1, ok: 0 } }; render(); });
@@ -791,6 +812,7 @@
     },
     importCode: (_k, val) => { ui.importCode = val; },
     chImport: (_k, val) => { ui.chImport = val; },
+    mapOpacity: (_k, val) => { mergeLocal({ map: { opacity: Number(val) } }); sendSoon({ map: set().map }); const l = document.getElementById('val-mapOpacity'); if (l) l.textContent = val + '%'; },
     nick: (_k, val) => { mergeLocal({ profile: { nick: val } }); sendSoon({ profile: { nick: val } }); }
   };
 
@@ -798,6 +820,7 @@
     startWin: (el) => update({ app: { startWin: el.checked } }, false),
     chOutline: (el) => update({ ch: { outline: el.checked } }),
     chDot: (el) => update({ ch: { dot: el.checked } }),
+    mapUrl: (el) => update({ map: { url: el.value.trim() } }),
     potatoRes: (el) => { const [w, h] = el.value.split('x').map(Number); update({ potato: { width: w, height: h } }); }
   };
 
