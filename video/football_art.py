@@ -270,6 +270,8 @@ def scene_pitch(c, t, dur, action="kickoff", crowd=True):
         for _ in range(80):
             circle(c, rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(4, 9),
                    rnd.choice(["#FFC93C", MUR, "#FFFFFF", "#2EBD59"]), alpha=0.85)
+    if action in ("sprint", "foul", "wall", "freekick", "pen_ivan", "celebrate6"):
+        bx, by, bulge_r, ball_r = _pitch_extra(c, t, dur, action, add)
     goal(c, -1, t, bulge_l, *(ball_l or (None, None)))
     goal(c, 1, t, bulge_r, *(ball_r or (None, None)))
     for feet, fn in sorted(draw, key=lambda d: d[0]):
@@ -365,6 +367,8 @@ def scene_locker(c, t, dur, mood="normal"):
 def scene_char(c, t, dur, who="grechka", expr="neutral", bg="pitch", close=False):
     if bg == "locker":
         locker_bg(c, t)
+    elif bg in ("yard", "night"):
+        yard_bg(c, t, night=bg == "night")
     else:
         stands(c, t, y1=1100)
         grass(c, 1100)
@@ -431,11 +435,14 @@ def scene_goal(c, t, dur):
 
 
 @scene("f_cup")
-def scene_cup(c, t, dur, end=False):
+def scene_cup(c, t, dur, end=False, six=False):
     locker_bg(c, t)
     pos = {"mark": (150, 1060, 0.85), "nazar": (360, 1020, 0.88), "grechka": (720, 1000, 0.95),
            "david": (930, 1060, 0.88)}
-    for who in HEROES:
+    if six:
+        pos = {"mark": (110, 1080, 0.72), "artyom": (290, 1020, 0.74), "nazar": (450, 1060, 0.74),
+               "grechka": (640, 990, 0.82), "ivan_cap": (810, 1030, 0.76), "david": (980, 1080, 0.72)}
+    for who in pos:
         x, y, s = pos[who]
         at(c, x, y - 10 * abs(math.sin(t * 4 + x)), s, P.person, who, "laugh", t)
     # the cup
@@ -462,11 +469,11 @@ def scene_cup(c, t, dur, end=False):
 
 
 @scene("f_poster")
-def scene_poster(c, t, dur):
+def scene_poster(c, t, dur, sub=""):
     c.drawRect(skiarect(0, 0, W, H), paint("#000000", shader=lin_grad(0, 0, 0, H, ["#0A0E1C", "#3A0E12"])))
     c.drawRect(skiarect(0, 0, W, H), paint("#000000", shader=rad_grad(540, 700, 800, [
         hexc("#FFE9A0", 70), hexc("#000000", 0)])))
-    text(c, "ФИЛЬМ", 540, 170, XBOLD, 40, "#FFC93C")
+    text(c, "ФИЛЬМ" if not sub else sub, 540, 170, XBOLD, 40, "#FFC93C")
     for who, x, y, s in (("mark", 190, 760, 1.0), ("david", 890, 760, 1.0), ("nazar", 360, 700, 1.1),
                          ("grechka", 700, 680, 1.25)):
         at(c, x, y + 6 * math.sin(t * 1.5 + x), s, P.person, who, "determined", t)
@@ -478,3 +485,309 @@ def scene_poster(c, t, dur):
     text(c, "В РОЛЯХ: ГРЕЧКА · НАЗАР ЧЕРПАК", 540, 1580, SEMI, 34, "#E8E8E8", alpha=k)
     text(c, "МАРК МИЛОВ · ДАВИД КУЦЕВОЛ", 540, 1630, SEMI, 34, "#E8E8E8", alpha=k)
     ant(c, 540, 1110, 1.1, "#FFC93C")
+
+
+# ================================================================== sequels: new players, the yard, the final
+
+P.add("ivan", skin="#F6D8C4", hair="#D9B36A", style="fringe", eyes="#5FA36A", num=7, **kit_m)
+P.add("ivan_cap", skin="#F6D8C4", hair="#D9B36A", style="fringe", eyes="#5FA36A", num=7, captain=True, **kit_m)
+P.add("artyom", skin="#F3C6A2", hair="#4A3020", style="curly", eyes="#6B4A32", num=8, **kit_m)
+P.add("ivan_c", skin="#F6D8C4", hair="#D9B36A", style="fringe", eyes="#5FA36A", outfit="tee", top="#4DB39A",
+      shorts="#2E3446", socks="#F4F4F2", boots="#F4F4F2")
+P.add("artyom_c", skin="#F3C6A2", hair="#4A3020", style="curly", eyes="#6B4A32", outfit="hoodie", top="#C94F4F",
+      shorts="#2E3446", socks="#F4F4F2", boots="#F4F4F2")
+P.add("kid1", skin="#E9B994", hair="#8A5A30", style="short", eyes="#6B4A32", outfit="tee", top="#F2C14E",
+      shorts="#2E3446", socks="#F4F4F2", boots="#2A2A2A")
+P.add("granny", skin="#F0D2BE", hair="#C4C4C4", style="long", eyes="#5A6A7A", outfit="tee", top="#7A3A7A",
+      glasses=True)
+HEROES6 = ("mark", "artyom", "nazar", "grechka", "ivan_cap", "david")
+
+
+def yard_bg(c, t, night=False):
+    sky = ["#0B1020", "#1E2A44"] if night else ["#7FB6E0", "#CFE6F5"]
+    c.drawRect(skiarect(0, 0, W, 1150), paint("#000000", shader=lin_grad(0, 0, 0, 1150, sky)))
+    if night:
+        circle(c, 880, 160, 50, "#F4F1DE")
+    rnd = random.Random(3)
+    for k, x in enumerate((-40, 380, 760)):
+        w, h = 380, 900
+        rect(c, x, 1150 - h, w, h, "#C9C2B2" if not night else "#3A3A48")
+        for yy in range(int(1150 - h + 40), 1120, 90):
+            for xx in range(int(x + 24), int(x + w - 40), 64):
+                lit = night and rnd.random() < 0.3
+                rect(c, xx, yy, 36, 50, "#FFD27A" if lit else ("#8FB0C8" if not night else "#22283A"))
+    for k in range(6):
+        x = k * 185
+        rect(c, x, 1000, 180, 150, "#7A8594" if not night else "#3A3F4A")
+        rect(c, x + 10, 1020, 160, 120, "#9AA0A8" if not night else "#4A4F5A")
+        rect(c, x, 990, 180, 14, "#5A6470")
+    rect(c, 0, 1150, W, H - 1150, "#7A7F88" if not night else "#3A3F4A")
+    for x in range(0, W, 40):
+        rect(c, x, 1180, 4, 120, "#5A6470")
+    rect(c, 0, 1180, W, 6, "#5A6470")
+    rect(c, 0, 1300, W, 6, "#5A6470")
+    if night:
+        rect(c, 0, 0, W, H, "#0A1024", alpha=0.35)
+
+
+def mini_goal(c, x, y, s=1.0):
+    rect(c, x - 90 * s, y - 120 * s, 12 * s, 120 * s, "#F4F4F2")
+    rect(c, x + 78 * s, y - 120 * s, 12 * s, 120 * s, "#F4F4F2")
+    rect(c, x - 90 * s, y - 128 * s, 180 * s, 12 * s, "#F4F4F2")
+    for k in range(6):
+        curve(c, [(x - 80 * s + k * 32 * s, y - 116 * s), (x - 80 * s + k * 32 * s, y)], "#FFFFFF", 2, alpha=0.5)
+
+
+@scene("f_yard")
+def scene_yard(c, t, dur, variant="team", granny=False):
+    night = variant == "injury"
+    yard_bg(c, t, night)
+    rect(c, 0, 1300, W, 620, "#6A6F78" if not night else "#2E323C")
+    for k in range(3):
+        rect(c, 100 + k * 330, 1600, 200, 8, "#F4F4F2", alpha=0.6)
+    if variant == "window":
+        if not granny:
+            kk = smooth(0.6, 1.0, t)
+            p = smooth(1.0, 1.8, t)
+            bx, by = 300 + 360 * p, 1560 - 900 * p + 300 * p * p
+            pl(c, "kid1", 300, 1700, t, "kick", "determined", k=kk, face=1, s=0.42)
+            if t < 1.8:
+                P.ball(c, bx, by, 28, t * 400)
+            if t >= 1.8:
+                for a in range(8):
+                    ang = a * math.pi / 4
+                    curve(c, [(660, 390), (660 + math.cos(ang) * 60, 390 + math.sin(ang) * 50)], "#FFFFFF", 4)
+                text(c, "ДЗЫНЬ!", 660, 330, BLACK, 70, "#FFC93C", stroke=8, stroke_col="#1A1A1A")
+        else:
+            rect(c, 560, 260, 220, 260, "#3A4A5A")
+            at(c, 670, 420, 0.9, P.person, "granny", "angry", t)
+            rect(c, 540, 500, 260, 30, "#C9C2B2")
+            for a in range(6):
+                ang = a * math.pi / 3
+                curve(c, [(600, 300), (600 + math.cos(ang) * 50, 300 + math.sin(ang) * 40)], "#FFFFFF", 4)
+            pl(c, "kid1", 300, 1700, t, "run", "scared", face=-1, s=0.42)
+    elif variant == "slow":
+        p = smooth(0, dur, t)
+        pl(c, "kid1", 300 + 120 * p, 1700, t * 0.4, "run", "sleep", face=1, s=0.42)
+        px = -100 + 1100 * smooth(0.2, dur * 0.9, t)
+        c.save()
+        c.translate(px, 1690)
+        oval(c, 0, 0, 44, 30, "#8A93A3")
+        circle(c, 38, -26, 18, "#7A8594")
+        poly(c, [(54, -26), (70, -22), (54, -18)], "#E0A030")
+        circle(c, 42, -30, 4, "#1A1A1A")
+        curve(c, [(-10, 26), (-10, 46)], "#E07A4A", 4)
+        curve(c, [(10, 26), (10, 46)], "#E07A4A", 4)
+        c.restore()
+        speed_lines(c, t, px - 40, 1680, n=5, col="#FFFFFF", a=0.7)
+    elif variant == "ivan":
+        bus = -500 + 900 * smooth(0, dur, t)
+        rrect(c, bus, 1380, 460, 220, 30, "#F2C14E")
+        for k in range(4):
+            rect(c, bus + 30 + k * 105, 1410, 80, 70, "#8FB0C8")
+        text(c, "МАРШРУТКА", bus + 230, 1550, BLACK, 34, "#1A1A1A")
+        for x in (bus + 90, bus + 370):
+            circle(c, x, 1600, 40, "#1A1A1A")
+        ix = -200 + 1400 * smooth(0.1, dur * 0.9, t)
+        pl(c, "ivan_c", ix, 1760, t * 1.6, "run", "smile", face=1, s=0.44)
+        speed_lines(c, t, ix - 60, 1580, n=10)
+    elif variant == "artyom":
+        rect(c, 380, 1330, 320, 260, "#7A8594")
+        rect(c, 380, 1320, 320, 20, "#5A6470")
+        text(c, "ГАРАЖ", 540, 1480, BLACK, 40, "#2A2E3A")
+        mini_goal(c, 540, 1270, 0.9)
+        kk = smooth(1.0, 1.6, t)
+        pl(c, "artyom_c", 200, 1800, t, "kick", "determined", k=kk, face=1, s=0.42)
+        p = smooth(1.6, 3.6, t)
+        pts = [(260, 1780), (820, 1760), (900, 1450), (760, 1220), (540, 1230)]
+        seg = min(3, int(p * 4))
+        q = p * 4 - seg
+        (x0, y0), (x1, y1) = pts[seg], pts[min(4, seg + 1)]
+        bx, by = x0 + (x1 - x0) * q, y0 + (y1 - y0) * q
+        curve(c, pts[: seg + 1] + [(bx, by)], "#FFFFFF", 5, alpha=0.5)
+        P.ball(c, bx, by, 26, t * 500)
+        if p >= 1:
+            text(c, "ГОЛ!", 540, 1130, BLACK, 90, "#FFC93C", stroke=10, stroke_col="#1A1A1A")
+    elif variant == "team":
+        for i, who in enumerate(HEROES6):
+            who = {"ivan_cap": "ivan"}.get(who, who)
+            pl(c, who, 110 + i * 172, 1760 - (i % 2) * 30, t, "celebrate" if t > dur * 0.5 else "stand",
+               "laugh" if t > dur * 0.5 else "smile", face=1, s=0.4)
+    elif variant == "injury":
+        rect(c, 600, 1200, 16, 380, "#9AA0A8")
+        rect(c, 900, 1200, 16, 380, "#9AA0A8")
+        rect(c, 600, 1200, 316, 14, "#C9CED8")
+        fall = smooth(2.2, 2.6, t)
+        if fall < 1:
+            pl(c, "grechka", 760, 1450 + 300 * fall, t, "jump", "smile", face=1, s=0.38, rot=-60 * fall)
+        else:
+            pl(c, "grechka", 760, 1760, t, "stand", "sad", face=1, s=0.38, rot=-75)
+            text(c, "ОЙ!", 760, 1480, BLACK, 80, "#FF3B30", stroke=8, stroke_col="#1A1A1A")
+        for i, who in enumerate(("nazar", "david")):
+            pl(c, who, 260 + i * 170, 1760, t, "stand", "shock" if fall >= 1 else "neutral", face=1, s=0.38)
+    vignette(c, 0.35)
+
+
+@scene("f_phone")
+def scene_phone(c, t, dur):
+    from ui import bubble, chat_header, hands_holding, phone_frame, screen_clip
+    rect(c, 0, 0, W, H, "#273150")
+    phone_frame(c)
+    c.save()
+    screen_clip(c)
+    rect(c, 222, 302, 636, 1286, "#E9EDF2")
+    k = smooth(0.1, 0.4, t)
+    bubble(c, 250, 620, 580, "Тренер «Днепра»", "#1E5AA8",
+           "Пацаны, это вам.\nКубок города. Финал\nв субботу. Против нашей\nакадемии. Нужно\n6 игроков.", alpha=k, size=31)
+    rect(c, 222, 1500, 636, 88, "#FFFFFF")
+    text(c, "Сообщение", 260, 1555, MED, 30, "#A0A7B4", align="left")
+    c.restore()
+    chat_header(c, "Тренер «Днепра»", "в сети", letter="Д", col="#1E5AA8")
+    hands_holding(c, sleeve=MUR)
+
+
+@scene("f_training")
+def scene_training(c, t, dur):
+    rect(c, 0, 0, W, H, "#1A1A22")
+    panels = [(40, 1, "БЕГ"), (660, 2, "УДАРЫ"), (1280, 3, "ВСЕ ВМЕСТЕ")]
+    for i, (y0, kind, label) in enumerate(panels):
+        if t < i * dur / 3.3:
+            continue
+        c.save()
+        c.clipRect(skiarect(30, y0, W - 30, y0 + 590))
+        c.translate(0, y0 - 1100)
+        yard_bg(c, t)
+        rect(c, 0, 1300, W, 600, "#6A6F78")
+        if kind == 1:
+            for k in range(6):
+                poly(c, [(150 + k * 150, 1560), (130 + k * 150, 1600), (170 + k * 150, 1600)], "#F07A1A")
+            xx = 120 + 800 * ((t * 0.5) % 1)
+            pl(c, "ivan", xx, 1600, t * 1.5, "run", "determined", face=1, s=0.34)
+            pl(c, "nazar", xx - 160, 1600, t * 1.5, "run", "determined", face=1, s=0.34)
+        elif kind == 2:
+            mini_goal(c, 860, 1580, 1.0)
+            kk = abs(math.sin(t * 3))
+            pl(c, "artyom", 300, 1600, t, "kick", "determined", k=kk, face=1, s=0.34)
+            pl(c, "mark", 860, 1590, t, "dive" if kk > 0.7 else "stand", "determined", face=-1, s=0.34)
+            P.ball(c, 340 + 480 * ((t * 1.5) % 1), 1560 - 120 * math.sin(math.pi * ((t * 1.5) % 1)), 18, t * 300)
+        else:
+            for k, who in enumerate(HEROES6):
+                who = {"ivan_cap": "ivan"}.get(who, who)
+                pl(c, who, 120 + k * 165, 1600, t, "celebrate", "laugh", face=1, s=0.32)
+            for k in range(12):
+                ant(c, (k * 90 + t * 120) % W, 1660, 0.4)
+        c.restore()
+        rrect(c, 60, y0 + 20, measure(label, BLACK, 40) + 40, 64, 12, "#E53935")
+        text(c, label, 80, y0 + 66, BLACK, 40, "#FFFFFF", align="left")
+    vignette(c, 0.3)
+
+
+@scene("f_bench")
+def scene_bench(c, t, dur):
+    stands(c, t, y1=1000)
+    grass(c, 1000)
+    rect(c, 0, 1150, W, 50, "#2A3A5A")
+    rrect(c, 60, 1080, 960, 90, 20, "#1E5AA8", alpha=0.6)
+    at(c, 480, 900, 1.3, P.person, "grechka", "sad", t)
+    rect(c, 0, 1300, W, 80, "#5A4A3A")
+    c.save()
+    c.translate(800, 1500)
+    rrect(c, -60, -40, 260, 90, 30, "#F0C8A0")
+    for k in range(5):
+        rect(c, -40 + k * 44, -40, 26, 90, "#F4F4F2", alpha=0.9)
+    c.restore()
+    for x in (250, 300):
+        c.save()
+        c.translate(x, 1350)
+        c.rotate(-12)
+        rect(c, -8, -600, 16, 700, "#9AA0A8")
+        rrect(c, -40, -620, 80, 26, 10, "#4A4F5A")
+        c.restore()
+    vignette(c, 0.35)
+
+
+@scene("f_penalties")
+def scene_penalties(c, t, dur, stage=0):
+    stands(c, t, y1=1100)
+    grass(c, 1100)
+    rrect(c, 70, 420, 940, 560, 24, "#0A0A0E", alpha=0.92)
+    text(c, "СЕРИЯ ПЕНАЛЬТИ", 540, 510, BLACK, 56, "#FFC93C")
+    rows = (("ДНЕПР", "#5BC8FF", [1, 1, 1, 1, None]), ("МУРАВЕЙНИК", "#FF6B5A", [1, 1, 1, 1, None]))
+    for r, (name, col, res) in enumerate(rows):
+        y = 640 + r * 180
+        text(c, name, 110, y + 18, BLACK, 40, col, align="left")
+        for i, v in enumerate(res):
+            shown = stage >= 1 or t > 0.3 + 0.25 * (i + r * 5)
+            x = 560 + i * 92
+            if v is None or not shown:
+                circle(c, x, y, 30, "#3A3F4A", stroke=5)
+            else:
+                circle(c, x, y, 30, "#2EBD59" if v else "#E53935")
+    text(c, "4 : 4", 540, 940, BLACK, 60, "#FFFFFF")
+    vignette(c, 0.35)
+
+
+def _pitch_extra(c, t, dur, action, add):
+    """New pitch actions for the final; returns (ball_x, ball_y, bulge_right, ball_right)."""
+    bx = by = None
+    bulge_r, ball_r = 0.0, None
+    if action == "sprint":
+        p = smooth(0.1, dur * 0.85, t)
+        ix = 180 + 700 * p
+        bx, by = ix + 50, 1600
+        add(1600, lambda: pl(c, "ivan_cap", ix, 1600, t * 1.6, "run", "determined", face=1))
+        add(1560, lambda: pl(c, "dn2", 520, 1560, t, "run", "shock", face=-1, rot=40 * smooth(0.6, 1.2, t)))
+        add(1640, lambda: pl(c, "dn3", 700, 1640, t, "run", "shock", face=-1, rot=-30 * smooth(1.2, 1.8, t)))
+        speed_lines(c, t, ix - 60, 1400, n=10)
+    elif action == "foul":
+        fall = smooth(0.6, 1.0, t)
+        add(1600, lambda: pl(c, "artyom", 560, 1600, t, "run" if fall == 0 else "stand", "shock", face=1,
+                             rot=70 * fall))
+        add(1620, lambda: pl(c, "dn3", 470, 1620, t, "kick", "smirk", k=smooth(0.3, 0.6, t), face=1))
+        add(1500, lambda: pl(c, "ref", 300, 1500, t, "celebrate" if t > 0.9 else "run", "stern", face=1))
+        bx, by = 640, 1610
+    elif action == "wall":
+        for i in range(4):
+            add(1560, lambda i=i: pl(c, ("dn1", "dn2", "dn3", "dn1")[i], 660 + i * 52, 1560, t, "stand", "scared",
+                                     face=-1))
+        add(1600, lambda: pl(c, "artyom", 330, 1620, t, "stand", "smirk", face=1))
+        add(1500, lambda: pl(c, "dngk", 940, 1500, t, "stand", "determined", face=-1))
+        bx, by = 420, 1620
+    elif action == "freekick":
+        for i in range(4):
+            jump = smooth(0.4, 0.7, t) - smooth(0.9, 1.2, t)
+            add(1560, lambda i=i, j=jump: pl(c, ("dn1", "dn2", "dn3", "dn1")[i], 660 + i * 52, 1560 - 120 * j, t,
+                                             "jump" if j > 0.1 else "stand", "shock", face=-1))
+        add(1600, lambda: pl(c, "artyom", 330, 1620, t, "kick", "determined", k=smooth(0.05, 0.3, t), face=1))
+        dv = smooth(0.8, 1.4, t)
+        add(1500, lambda: pl(c, "dngk", 940 - 20 * dv, 1500 - 40 * dv, t, "dive" if dv else "stand", "shock",
+                             rot=-60 * dv, face=-1))
+        p = smooth(0.3, 1.6, t)
+        x = 420 + (990 - 420) * p
+        y = 1620 - 520 * math.sin(math.pi * p) * (1 - 0.3 * p) - 290 * p
+        curl = 140 * math.sin(math.pi * p)
+        bx, by = x, y - curl * 0.3
+        if t > 1.6:
+            bulge_r, ball_r = smooth(1.6, 1.9, t), (990, 1330)
+    elif action == "pen_ivan":
+        kk = smooth(0.7, 1.0, t)
+        p = smooth(1.0, 1.6, t)
+        bx, by = 330 + (990 - 330) * p, 1600 - 270 * p - 60 * math.sin(math.pi * p)
+        if t > 1.6:
+            bulge_r, ball_r = smooth(1.6, 1.9, t), (990, 1330)
+        add(1600, lambda: pl(c, "ivan_cap", 230 + 60 * smooth(0, 0.8, t), 1600, t, "kick" if t > 0.6 else "run",
+                             "determined" if t < 1.7 else "laugh", k=kk, face=1))
+        dv = smooth(1.1, 1.5, t)
+        add(1500, lambda: pl(c, "dngk", 900, 1500 - 50 * dv, t, "dive" if dv else "stand", "shock", rot=70 * dv,
+                             face=1))
+    elif action == "celebrate6":
+        for i, who in enumerate(("mark", "artyom", "nazar", "ivan_cap", "david")):
+            x = 140 + i * 190
+            add(1600 + (i % 2) * 40, lambda w=who, x=x, i=i: pl(c, w, x, 1600 + (i % 2) * 40 - 60 * abs(
+                math.sin(t * 6 + i)), t, "celebrate", "laugh", face=1 if i < 3 else -1))
+        add(1700, lambda: pl(c, "grechka", 540, 1720 - 30 * abs(math.sin(t * 5)), t, "celebrate", "laugh", face=1))
+        rnd = random.Random(int(t * 3) + 7)
+        for _ in range(80):
+            circle(c, rnd.uniform(0, W), rnd.uniform(0, H), rnd.uniform(4, 9),
+                   rnd.choice(["#FFC93C", MUR, "#FFFFFF", "#2EBD59"]), alpha=0.85)
+    return bx, by, bulge_r, ball_r

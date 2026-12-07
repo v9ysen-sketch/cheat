@@ -294,6 +294,19 @@ def sfx(name, rng):
             hit = np.sin(2 * np.pi * np.cumsum(60 + 80 * np.exp(-tt * 30)) / SR) * np.exp(-tt * 12)
             x[i:i + len(tt)] += hit[: len(x) - i] * (1.0 if k % 2 == 0 else 0.6)
         return 0.6 * x
+    if name == "glass":
+        x = np.zeros(int(1.0 * SR))
+        for k in range(30):
+            i = int(rng.uniform(0, 0.6) * SR)
+            tt = T(0.05)
+            x[i:i + len(tt)] += np.sin(2 * np.pi * rng.uniform(2500, 7000) * tt) * np.exp(-tt * 90)
+        t = T(0.1)
+        x[: len(t)] += bpf(rng.standard_normal(len(t)), 1500, 8000) * np.exp(-t * 40) * 3
+        return 0.25 * x
+    if name == "engine":
+        t = T(3.0)
+        x = signal.sawtooth(2 * np.pi * 38 * t) + 0.5 * signal.sawtooth(2 * np.pi * 76 * t)
+        return 0.1 * lpf(x, 400) * env(len(t), 0.3, 0.8)
     if name == "horn":
         t = T(1.2)
         x = signal.sawtooth(2 * np.pi * 233 * t) + 0.6 * signal.sawtooth(2 * np.pi * 349 * t)
