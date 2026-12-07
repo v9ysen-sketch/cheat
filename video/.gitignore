@@ -1,0 +1,11 @@
+models/
+vo/
+vo_test/
+out/
+final/
+chk/
+__pycache__/
+*.wav
+*.mp4
+*.png
+*.log
