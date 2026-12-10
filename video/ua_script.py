@@ -93,3 +93,48 @@ TRAILER = [
 
 PARTS[802] = TRAILER
 CONFIG[802] = dict(name="zhar_ptytsia_buktreiler", speed=1.0, pad_scale=0.8, music="trailer", captions=False)
+
+
+# ================================================================== series-style version (id 803)
+
+def _h(place=None, meter=None, meter_to=None, count=None):
+    return dict(place=place, meter=meter, meter_to=meter_to, count=count)
+
+
+_K = "КВАРТИРА ЧАРІВНИЦІ"
+_D = "СТАРИЙ ДАХ"
+SERIES_HUD = [
+    None,
+    _h(f"ПОНЕДІЛОК · {_K}", 30, None, "РОДЗИНОК З'ЇДЕНО: 47"),
+    _h(f"СУБОТА · {_K}", 30, 80, "ТЕМПЕРАТУРА: 36,6°"),
+    _h(f"СУБОТА · {_K}", 80, None, "ЧАРІВНИЦЬ, ЯКІ РАДІЮТЬ: 1"),
+    _h(f"СУБОТА · {_K}", 80, 100, "СУМУ ЗА НЕБОМ: 100%"),
+    _h("СУБОТА · 18:00", 100, None, "ЗАЧИНЕНИХ КЛІТОК: 0"),
+    _h("18:05 · НЕБО НАД МІСТОМ", 100, None, "ВІКОН ЗАСВІТИЛОСЯ: 1000+"),
+    _h("18:05 · ВУЛИЦЯ", 100, None, "УСМІШОК: НЕ ПОРАХУВАТИ"),
+    _h(f"18:10 · {_D}", 100, None, "ГАВ НА ДАХУ: 5"),
+    _h(f"18:10 · {_D}", 100, None, "ОЧЕЙ У СТАРОЇ ГАВИ: 1"),
+    _h(f"03:00 · {_D}", 100, None, "МОРОЗ: −25°"),
+    _h(f"03:10 · {_D}", 100, None, "ГАВ ЗАМЕРЗЛО: 5"),
+    _h(f"03:12 · {_D}", 100, 60, "ГАВ ВРЯТОВАНО: 5"),
+    _h(f"03:13 · {_D}", 60, None, "СОРОМНО СТАРІЙ ГАВІ: 100%"),
+    _h(f"03:13 · {_D}", 60, None, "ТЕПЛА: ВИСТАЧИТЬ НА ВСІХ"),
+    _h(f"РАНОК · {_D}", 60, None, "ЗОЛОТИХ ПІР'ЇНОК У ГАВИ: 1"),
+    _h("31 ГРУДНЯ · 23:59", 60, 100, "ЗІРОК НА ЯЛИНЦІ: 1"),
+    _h("1 СІЧНЯ · 00:01", 100, None, "КОЛЯДОК ПО-ГАВ'ЯЧОМУ: 1"),
+    None,
+]
+
+SERIES = []
+for i, beat in enumerate(FAIRY[:-1]):
+    nb = dict(beat)
+    nb["hud"] = SERIES_HUD[i]
+    if i == 0:
+        nb["shot"] = ("u_title", dict(sub="СЕРІЯ 1 · ОДУЖАННЯ"))
+    SERIES.append(nb)
+SERIES.append(B(("u_moral", dict(end=True)), hold=1.8, pad=0.2, endcard="ПРОДОВЖЕННЯ БУДЕ..."))
+SERIES.append(B(("u_poll", {}), hold=3.2, pad=0.2))
+
+PARTS[803] = SERIES
+CONFIG[803] = dict(name="zhar_ptytsia_serial", speed=1.04, pad_scale=0.5, music="fairy", captions="phrase",
+                   caption_y=330)

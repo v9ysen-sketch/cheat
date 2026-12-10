@@ -46,7 +46,10 @@ def timeline(n):
     beats = PARTS[n]
     cfg = CONFIG.get(n, {})
     k = cfg.get("speed", 1.0)
-    metas = [[sped(m, k) for m in ms] for ms in voice.build_part(n)]
+    if cfg.get("external"):  # one recorded take of the whole text, split line by line
+        metas = voice.external_part(n, cfg["external"], cfg.get("lang", "uk"))
+    else:
+        metas = [[sped(m, k) for m in ms] for ms in voice.build_part(n)]
     ps = cfg.get("pad_scale", 1.0)
     t = 0.0
     tl = []
@@ -137,6 +140,37 @@ def glitch(arr, rng, amount):
     return out
 
 
+def _wrap(ws, size, maxw):
+    space = gfx.measure(" ", gfx.BLACK, size) * 0.9
+    lines, cur, cw = [], [], 0
+    for w, col in ws:
+        ww = gfx.measure(w, gfx.BLACK, size)
+        if cur and cw + space + ww > maxw:
+            lines.append(cur)
+            cur, cw = [], 0
+        cur.append((w, col, ww))
+        cw += (space if len(cur) > 1 else 0) + ww
+    if cur:
+        lines.append(cur)
+    return lines, space
+
+
+def phrase_caption(c, words, y0, maxw=960, size=56):
+    """The whole line at once, wrapped into at most three rows, keywords coloured (series style)."""
+    ws = [(w["w"].upper(), w["c"]) for w in words]
+    lines, space = _wrap(ws, size, maxw)
+    while len(lines) > 3 and size > 34:
+        size -= 2
+        lines, space = _wrap(ws, size, maxw)
+    for li, ln in enumerate(lines):
+        total = sum(x[2] for x in ln) + space * (len(ln) - 1)
+        x = gfx.W / 2 - total / 2
+        for w, col, ww in ln:
+            gfx.text(c, w, x, y0 + li * size * 1.12, gfx.BLACK, size, gfx.CAP_COL[col], align="left", stroke=11,
+                     stroke_col="#1A1A1A", shadow=True)
+            x += ww + space
+
+
 def frame(i):
     global _SURF
     t = i / FPS
@@ -159,6 +193,8 @@ def frame(i):
     c.restore()
     if beat["score"]:
         ui.score_bug(c, lt, **beat["score"])
+    if beat.get("hud"):
+        ui.hud(c, lt, dur, **beat["hud"])
     if beat["header"]:
         gfx.chip(c, beat["header"], y=150 if not beat["score"] else 190, alpha=gfx.smooth(0, 0.2, lt))
     if beat["chip"] and lt < 3.2:
@@ -179,7 +215,12 @@ def frame(i):
                 size -= 2
             gfx.text(c, ln, gfx.W / 2, y0 + li * 100 + 18 * (1 - k), gfx.BLACK, size, "#FFE7A0", stroke=10,
                      stroke_col="#1A0E2A", shadow=True, alpha=k)
-    if CONFIG.get(PART, {}).get("captions", True):
+    if CONFIG.get(PART, {}).get("captions", True) == "phrase":
+        for line in b["lines"]:
+            if line["t0"] - 0.05 <= t < line["t0"] + line["m"]["dur"] + 0.35:
+                phrase_caption(c, line["m"]["words"], CONFIG[PART].get("caption_y", 330))
+                break
+    elif CONFIG.get(PART, {}).get("captions", True):
         for (a, e, words) in PH:
             if a <= t < e:
                 gfx.caption(c, words, t, y=CONFIG.get(PART, {}).get("caption_y", 1285))

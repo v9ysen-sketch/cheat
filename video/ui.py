@@ -121,3 +121,30 @@ def score_bug(c, t, home="ДНП", away="МУР", hs=0, as_=0, minute="1'", home
 
 def wobble(t, a=4, f=1.3):
     return a * math.sin(t * f)
+
+
+def hud(c, t, dur, place=None, meter=None, meter_to=None, meter_name="СИЛА ВОГНЮ", count=None):
+    """Series-style overlay: time/place chip, a meter and a counter pill."""
+    from gfx import smooth
+    if place:
+        w = measure(place, XBOLD, 26) + 70
+        rrect(c, 40, 92, w, 48, 24, "#000000", alpha=0.55)
+        circle(c, 66, 116, 8, "#E53935", alpha=0.6 + 0.4 * math.sin(t * 5))
+        text(c, place, 84, 126, XBOLD, 26, "#FFFFFF", align="left")
+    if meter is not None:
+        v = meter if meter_to is None else meter + (meter_to - meter) * smooth(0.2, dur * 0.8, t)
+        rrect(c, 40, 152, 300, 54, 14, "#000000", alpha=0.55)
+        text(c, meter_name, 56, 176, XBOLD, 18, "#E8E8E8", align="left")
+        rrect(c, 56, 186, 200, 10, 5, "#3A3A3A")
+        col = "#5BD67A" if v > 60 else ("#F2C14E" if v > 35 else "#E53935")
+        rrect(c, 56, 186, max(4, 200 * v / 100), 10, 5, col)
+        text(c, f"{int(v)}%", 322, 198, BLACK, 22, "#FFFFFF", align="right")
+    if count:
+        k = smooth(0.15, 0.4, t)
+        size = 28
+        while measure(count, XBOLD, size) > 900 and size > 18:
+            size -= 2
+        w = measure(count, XBOLD, size) + 60
+        rrect(c, 540 - w / 2, 1640, w, 56, 28, "#1A120C", alpha=0.8 * k)
+        rrect(c, 540 - w / 2, 1640, w, 56, 28, "#F2C14E", stroke=3, alpha=k)
+        text(c, count, 540, 1678, XBOLD, size, "#F2C14E", alpha=k)

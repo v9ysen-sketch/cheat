@@ -238,3 +238,47 @@ if __name__ == "__main__":
         for bi, metas in enumerate(V.build_part(n)):
             for m in metas:
                 print(f"p{n} b{bi:02d} {m['kind']:4s} {m['dur']:5.2f}s | {m['heard']}", flush=True)
+
+
+def external_part(n, audio_path, lang="uk"):
+    """Use one recorded take of the whole script (e.g. from ElevenLabs): find every line in it by speech
+    recognition, cut it out, and return metas shaped like build_part(n)."""
+    from script import PARTS
+    os.makedirs(VO, exist_ok=True)
+    h = hashlib.md5(open(audio_path, "rb").read()).hexdigest()[:10]
+    full = os.path.join(VO, f"ext{n}_{h}.wav")
+    if not os.path.exists(full):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", audio_path, "-ac", "1", "-ar", str(SR), full],
+                       check=True)
+    x, sr = read_wav(full)
+    total = len(x) / sr
+    cache = full[:-4] + ".heard.json"
+    if os.path.exists(cache):
+        heard = [tuple(w) for w in json.load(open(cache))]
+    else:
+        heard = whisper_words(full, lang)
+        json.dump(heard, open(cache, "w"), ensure_ascii=False)
+    flat, owner = [], []
+    for bi, beat in enumerate(PARTS[n]):
+        for k, (kind, text) in enumerate(beat["lines"]):
+            for w in caption_words(text):
+                flat.append(w)
+                owner.append((bi, k))
+    times = align(flat, heard, total)
+    spans = {}
+    for (bi, k), (s, e) in zip(owner, times):
+        a, b = spans.get((bi, k), (s, e))
+        spans[(bi, k)] = (min(a, s), max(b, e))
+    res = []
+    for bi, beat in enumerate(PARTS[n]):
+        metas = []
+        for k, (kind, text) in enumerate(beat["lines"]):
+            s, e = spans[(bi, k)]
+            s, e = max(0.0, s - 0.08), min(total, e + 0.15)
+            seg = full[:-4] + f".b{bi:02d}_{k}.wav"
+            sox(full, seg, "trim", f"{s:.3f}", f"{e - s:.3f}")
+            ws = [dict(w=w, c=c, s=ts - s, e=te - s)
+                  for (w, c), (ts, te), o in zip(flat, times, owner) if o == (bi, k)]
+            metas.append(dict(kind=kind, text=text, wav=seg, dur=e - s, heard="", words=ws))
+        res.append(metas)
+    return res

@@ -197,13 +197,13 @@ def city(c, t, lit=0.0, seed=4):
 # ------------------------------------------------------------------ scenes
 
 @scene("u_title")
-def scene_title(c, t, dur):
+def scene_title(c, t, dur, sub="МОЄ ПРОДОВЖЕННЯ"):
     c.drawRect(skiarect(0, 0, W, H), paint("#000000", shader=lin_grad(0, 0, 0, H, ["#1A1440", "#3A1A5A"])))
     border(c, t)
     firebird(c, 470, 640, 1.1, t, wings=0.6, glow=1.0)
     k = smooth(0.2, 0.8, t)
     text(c, "ЖАР-ПТИЦЯ", 540, 1060, BLACK, 120, GOLD, alpha=k, stroke=10, stroke_col="#3A1A0A")
-    text(c, "МОЄ ПРОДОВЖЕННЯ", 540, 1150, XBOLD, 52, "#FFFFFF", alpha=k)
+    text(c, sub, 540, 1150, XBOLD, 52, "#FFFFFF", alpha=k)
     text(c, "за віршем Ірини Жиленко", 540, 1640, SEMI, 40, "#D8C8F0", alpha=k)
     vignette(c, 0.35)
 
@@ -469,3 +469,23 @@ def scene_black(c, t, dur, feather=True):
         eye_spot(c, 170, 0, 34)
         c.restore()
     border(c, t)
+
+
+@scene("u_poll")
+def scene_poll(c, t, dur):
+    rect(c, 0, 0, W, H, "#3A0E14")
+    c.drawRect(skiarect(0, 0, W, H), paint("#000000", shader=rad_grad(540, 700, 1000, ["#6A1A22", "#1A0608"])))
+    firebird(c, 470, 520, 0.6, t, wings=0.5, glow=0.6)
+    k = smooth(0.1, 0.5, t)
+    text(c, "А ТИ?", 540, 980, BLACK, 110, "#FF6B5A", alpha=k)
+    text(c, "Кого Жар-птиця зігріє наступного?", 540, 1060, SEMI, 40, "#FFFFFF", alpha=k)
+    for i, (head, sub) in enumerate((("A · СНІГОВИКА", "який мріє хоч раз побачити літо"),
+                                      ("B · СТАРУ ГАВУ ЗНОВУ", "бо пір'ячко — це тільки початок"))):
+        kk = smooth(0.4 + 0.3 * i, 0.8 + 0.3 * i, t)
+        y = 1140 + i * 170
+        rrect(c, 120, y, 840, 140, 18, "#000000", alpha=0.35 * kk)
+        rrect(c, 120, y, 840, 140, 18, "#F2C14E", stroke=4, alpha=kk)
+        text(c, head, 150, y + 62, BLACK, 44, "#F2C14E", align="left", alpha=kk)
+        text(c, sub, 150, y + 112, MED, 32, "#FFFFFF", align="left", alpha=kk)
+    text(c, "пиши в коментарях", 540, 1530, MED, 34, "#D8C8C8", alpha=smooth(1.2, 1.6, t))
+    text(c, "ЖАР-ПТИЦЯ · СЕРІЯ 1", 540, 1640, XBOLD, 30, "#9A8080", alpha=smooth(1.2, 1.6, t))
