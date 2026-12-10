@@ -138,3 +138,9 @@ SERIES.append(B(("u_poll", {}), hold=3.2, pad=0.2))
 PARTS[803] = SERIES
 CONFIG[803] = dict(name="zhar_ptytsia_serial", speed=1.04, pad_scale=0.5, music="fairy", captions="phrase",
                    caption_y=330)
+
+
+# ================================================================== the same series episode voiced by the user (id 804)
+
+PARTS[804] = SERIES
+CONFIG[804] = dict(CONFIG[803], name="zhar_ptytsia_serial_golos", external="ext/jessica_803.mp3", lang="uk")
