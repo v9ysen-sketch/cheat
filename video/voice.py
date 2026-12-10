@@ -26,7 +26,8 @@ SAY = re.compile(r"[^\s\[\{]+\|")
 
 
 def tts_text(text):
-    return MARK.sub("", SAY.sub("", text)).replace("«", "").replace("»", "").replace("_", " ")
+    t = MARK.sub("", SAY.sub("", text)).replace("«", "").replace("»", "").replace("_", " ")
+    return re.sub(r"([Жж]ар)-(птиц)", r"\1 \2", t)
 
 
 def caption_words(text):
@@ -50,7 +51,8 @@ def caption_words(text):
 
 
 def norm(w):
-    return re.sub(r"[^а-яa-z0-9]", "", w.lower().replace("ё", "е"))
+    w = w.lower().replace("ё", "е").replace("’", "").replace("'", "").replace("ʼ", "")
+    return re.sub(r"[^а-яіїєґa-z0-9]", "", w)
 
 
 def read_wav(path):
@@ -135,7 +137,7 @@ def process(kind, raw_path, out_path):
 _WM = None
 
 
-def whisper_words(path):
+def whisper_words(path, lang="ru"):
     global _WM
     from faster_whisper import WhisperModel
     if _WM is None:
@@ -143,7 +145,7 @@ def whisper_words(path):
     raw = subprocess.run(["sox", path, "-t", "raw", "-r", "16000", "-c", "1", "-e", "float", "-b", "32", "-"],
                          capture_output=True, check=True).stdout
     audio = np.frombuffer(raw, np.float32)
-    segs, _ = _WM.transcribe(audio, language="ru", word_timestamps=True, beam_size=5)
+    segs, _ = _WM.transcribe(audio, language=lang, word_timestamps=True, beam_size=5)
     return [(w.word.strip(), w.start, w.end) for s in segs for w in s.words]
 
 
@@ -196,7 +198,8 @@ def build_line(key, kind, text):
         "pad", "0.03", "0.04")
     x, sr = read_wav(trimmed)
     dur = len(x) / sr
-    heard = whisper_words(trimmed)
+    from silero_tts import lang_of
+    heard = whisper_words(trimmed, "uk" if lang_of(spk) == "ua" else "ru")
     if extra:
         acc = x.copy()
         for k, s2 in enumerate(extra):

@@ -17,6 +17,7 @@ import ui
 import voice
 from script import CONFIG, PARTS
 import football_art  # noqa: F401  (registers the f_* scenes)
+import firebird_art  # noqa: F401  (registers the u_* scenes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
@@ -110,6 +111,7 @@ def sfx_events(tl):
 
 # ------------------------------------------------------------------ frames
 
+NOVOICE = "--novoice" in sys.argv
 TL = PH = TOTAL = None
 EV = []
 PART = 0
@@ -167,10 +169,21 @@ def frame(i):
         if lt >= ts:
             x, y, ang = st[3] if len(st) > 3 else (540, 1560, -4)
             gfx.sticker(c, s, kind, x, y, angle=ang, t=lt - ts)
-    for (a, e, words) in PH:
-        if a <= t < e:
-            gfx.caption(c, words, t, y=CONFIG.get(PART, {}).get("caption_y", 1285))
-            break
+    if beat.get("card"):
+        k = gfx.smooth(0.1, 0.5, lt) * (1 - gfx.smooth(dur - 0.35, dur, lt))
+        lines = beat["card"].split("\n")
+        y0 = beat.get("card_y", 1460) - (len(lines) - 1) * 50
+        for li, ln in enumerate(lines):
+            size = 66
+            while gfx.measure(ln, gfx.BLACK, size) > 960 and size > 36:
+                size -= 2
+            gfx.text(c, ln, gfx.W / 2, y0 + li * 100 + 18 * (1 - k), gfx.BLACK, size, "#FFE7A0", stroke=10,
+                     stroke_col="#1A0E2A", shadow=True, alpha=k)
+    if CONFIG.get(PART, {}).get("captions", True):
+        for (a, e, words) in PH:
+            if a <= t < e:
+                gfx.caption(c, words, t, y=CONFIG.get(PART, {}).get("caption_y", 1285))
+                break
     if beat["endcard"]:
         k = gfx.smooth(0.15, 0.45, lt)
         txt = beat["endcard"]
@@ -307,6 +320,20 @@ def sfx(name, rng):
         t = T(3.0)
         x = signal.sawtooth(2 * np.pi * 38 * t) + 0.5 * signal.sawtooth(2 * np.pi * 76 * t)
         return 0.1 * lpf(x, 400) * env(len(t), 0.3, 0.8)
+    if name == "bells":
+        x = np.zeros(int(2.8 * SR))
+        for k in range(10):
+            i = int(k * 0.18 * SR)
+            tt = T(0.5)
+            f = rng.uniform(2500, 3600)
+            x[i:i + len(tt)] += (np.sin(2 * np.pi * f * tt) + 0.5 * np.sin(2 * np.pi * 1.5 * f * tt)) * np.exp(-tt * 12)
+        return 0.06 * x
+    if name == "braam":
+        t = T(3.0)
+        x = sum(signal.sawtooth(2 * np.pi * f * t) * g for f, g in ((36.7, 1.0), (55.0, 0.8), (73.4, 0.5), (110.0, 0.25)))
+        x = lpf(x, 700) * np.exp(-t * 1.1) * (1 - np.exp(-t * 40))
+        sub = np.sin(2 * np.pi * np.cumsum(40 + 30 * np.exp(-t * 6)) / SR) * np.exp(-t * 2)
+        return 0.32 * np.tanh(1.4 * x) + 0.4 * sub
     if name == "horn":
         t = T(1.2)
         x = signal.sawtooth(2 * np.pi * 233 * t) + 0.6 * signal.sawtooth(2 * np.pi * 349 * t)
@@ -355,6 +382,50 @@ def music_hustle(n_samples, rng, total, bpm=104):
     return 0.06 * out
 
 
+def music_fairy(n_samples, rng, total):
+    """Gentle music box in D major over a soft pad and sleigh-bell ticks."""
+    from scipy import signal
+    t = np.arange(n_samples) / SR
+    out = np.zeros(n_samples)
+    notes = [587.3, 740.0, 880.0, 740.0, 659.3, 740.0, 587.3, 493.9, 554.4, 659.3, 740.0, 659.3]
+    step = 0.4
+    for k in range(int(total / step)):
+        f = notes[k % len(notes)] * (0.5 if (k // 24) % 2 else 1.0)
+        i = int(k * step * SR)
+        tt = np.arange(int(1.4 * SR)) / SR
+        tone = (np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * 2.76 * f * tt)) * np.exp(-tt * 3.0)
+        out[i:i + len(tone)] += tone[: max(0, n_samples - i)]
+    pad = sum(np.sin(2 * np.pi * f * t) for f in (146.8, 185.0, 220.0)) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.07 * t))
+    bells = np.zeros(n_samples)
+    tb = np.arange(int(0.08 * SR)) / SR
+    hit = signal.sosfilt(signal.butter(2, 6000, "highpass", fs=SR, output="sos"), rng.standard_normal(len(tb))) * np.exp(-tb * 40)
+    for k in range(int(total / 0.8)):
+        i = int(k * 0.8 * SR)
+        bells[i:i + len(hit)] += hit[: max(0, n_samples - i)]
+    return 0.02 * out + 0.012 * pad + 0.02 * bells
+
+
+def music_trailer(n_samples, rng, total):
+    """Book-trailer bed: dark D-minor drone and pulse that build up, then a music box for the title."""
+    from scipy import signal
+    t = np.arange(n_samples) / SR
+    grow = np.clip(t / max(1.0, total - 10), 0, 1)
+    drone = sum(signal.sawtooth(2 * np.pi * f * t + k) for k, f in enumerate((73.4, 110.0, 146.8, 174.6)))
+    drone = signal.sosfilt(signal.butter(2, 400 + 900 * 0.5, "lowpass", fs=SR, output="sos"), drone)
+    pulse = np.zeros(n_samples)
+    beat = 60 / 92 / 2
+    tt = np.arange(int(0.12 * SR)) / SR
+    hit = np.sin(2 * np.pi * 55 * tt) * np.exp(-tt * 30)
+    for k in range(int((total - 9) / beat)):
+        i = int(k * beat * SR)
+        pulse[i:i + len(hit)] += hit[: max(0, n_samples - i)] * (0.5 + 0.5 * (k % 2 == 0))
+    shimmer = signal.sosfilt(signal.butter(2, [5000, 9000], "bandpass", fs=SR, output="sos"),
+                             rng.standard_normal(n_samples)) * (0.5 + 0.5 * np.sin(2 * np.pi * 0.3 * t))
+    tail = (t > total - 9).astype(float)
+    box = music_fairy(n_samples, rng, total)
+    return (0.016 * drone * (0.4 + 0.6 * grow) + 0.05 * pulse * grow + 0.004 * shimmer) * (1 - tail) + 1.6 * box * tail
+
+
 def mix(n, path):
     from scipy import signal
     rng = np.random.default_rng(n)
@@ -371,7 +442,11 @@ def mix(n, path):
         x = sfx(name, rng)
         i = max(0, int(et * SR))
         fx[i:i + len(x)] += x[: N - i]
-    m = music_hustle(N, rng, TOTAL, cfg.get("bpm", 104))
+    mus = cfg.get("music")
+    m = (music_fairy(N, rng, TOTAL) if mus == "fairy" else music_trailer(N, rng, TOTAL) if mus == "trailer"
+         else music_hustle(N, rng, TOTAL, cfg.get("bpm", 104)))
+    if NOVOICE:
+        vo[:] = 0.0
     # stadium murmur under the match shots
     amb = np.zeros(N)
     for b in TL:
@@ -381,6 +456,11 @@ def mix(n, path):
                                  rng.standard_normal(i1 - i0))
             amb[i0:i1] += 0.05 * seg * env(i1 - i0, 0.2, 0.2)
     venv = signal.sosfilt(signal.butter(2, 6, "lowpass", fs=SR, output="sos"), np.abs(vo))
+    if NOVOICE:  # keep the music ducked where the voice will go, so a dubbed voice sits on top
+        for b in TL:
+            for line in b["lines"]:
+                i0, i1 = int(line["t0"] * SR), min(N, int((line["t0"] + line["m"]["dur"]) * SR))
+                venv[i0:i1] = np.maximum(venv[i0:i1], 0.06)
     duck = 1 - 0.55 * np.clip(venv / 0.08, 0, 1)
     fade = np.ones(N)
     endt = TL[-1]["start"]
@@ -414,6 +494,13 @@ def main():
     if "--audio-only" in sys.argv:
         return
     mp4 = os.path.join(OUT, CONFIG.get(n, {}).get("name", f"part{n}") + ".mp4")
+    if NOVOICE:  # same picture, music and effects only
+        silent = mp4[:-4] + "_bez_golosa.mp4"
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", mp4, "-i", wav, "-map", "0:v",
+                        "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-af",
+                        "loudnorm=I=-16:TP=-2:LRA=11", "-shortest", "-movflags", "+faststart", silent], check=True)
+        print("done", silent, file=sys.stderr)
+        return
     ff = subprocess.Popen(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                            "-s", f"{gfx.W}x{gfx.H}", "-r", str(FPS), "-i", "-", "-i", wav, "-map", "0:v", "-map", "1:a",
                            "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-maxrate", "5M", "-bufsize", "10M",

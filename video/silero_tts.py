@@ -10,22 +10,32 @@ import numpy as np
 import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = os.path.join(HERE, "models", "silero", "v5_ru.pt")
-_m = None
+MODELS = {"ru": os.path.join(HERE, "models", "silero", "v5_ru.pt"),
+          "ua": os.path.join(HERE, "models", "silero", "v4_ua.pt")}
+UA_SPEAKERS = {"mykyta"}
+_m = {}
 
 
-def model():
-    global _m
-    if _m is None:
+def lang_of(speaker):
+    return "ua" if speaker in UA_SPEAKERS else "ru"
+
+
+def model(lang="ru"):
+    if lang not in _m:
         torch.set_num_threads(4)
-        imp = torch.package.PackageImporter(MODEL)
-        _m = imp.load_pickle("tts_models", "model")
-        _m.to(torch.device("cpu"))
-    return _m
+        imp = torch.package.PackageImporter(MODELS[lang])
+        m = imp.load_pickle("tts_models", "model")
+        m.to(torch.device("cpu"))
+        _m[lang] = m
+    return _m[lang]
 
 
 def synth(text, out, speaker="xenia", sr=48000):
-    audio = model().apply_tts(text=text, speaker=speaker, sample_rate=sr, put_accent=True, put_yo=True)
+    lang = lang_of(speaker)
+    if lang == "ru":
+        audio = model(lang).apply_tts(text=text, speaker=speaker, sample_rate=sr, put_accent=True, put_yo=True)
+    else:
+        audio = model(lang).apply_tts(text=text, speaker=speaker, sample_rate=sr)
     x = audio.numpy()
     x = np.clip(x / (np.abs(x).max() + 1e-9) * 0.9, -1, 1)
     with wave.open(out, "wb") as w:
