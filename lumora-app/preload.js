@@ -22,5 +22,6 @@ contextBridge.exposeInMainWorld('lumora', {
   onBoost: (cb) => ipcRenderer.on('boost:status', (_e, s) => cb(s)),
   onState: (cb) => ipcRenderer.on('state:changed', (_e, s) => cb(s)),
   onOverlayConfig: (cb) => ipcRenderer.on('overlay:config', (_e, c) => cb(c)),
-  onOverlayVisible: (cb) => ipcRenderer.on('overlay:visible', (_e, v) => cb(v))
+  onOverlayVisible: (cb) => ipcRenderer.on('overlay:visible', (_e, v) => cb(v)),
+  onOverlayWipeFrame: (cb) => ipcRenderer.on('overlay:wipeFrame', (_e, f) => cb(f))
 });

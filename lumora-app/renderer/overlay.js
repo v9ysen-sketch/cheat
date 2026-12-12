@@ -1,7 +1,11 @@
 'use strict';
-// Draws the crosshair and optional reticle at the centre of the display.
+// Draws the crosshair and optional reticle at the centre of the display,
+// and under them the Crosshair Eraser patch that covers the game's crosshair.
 (function () {
   const root = document.getElementById('root');
+  const wipeCv = document.getElementById('wipe');
+  const wipeCtx = wipeCv.getContext('2d', { alpha: true });
+  const frameEl = document.getElementById('wipeFrame');
   const RETICLES = {
     none: '',
     ring: 'M55 25a30 30 0 1 1 0 60a30 30 0 0 1 0-60z',
@@ -10,6 +14,7 @@
   };
   let cfg = null;
   let visible = true;
+  let lastFill = '';
 
   function box(l, t, w, h, color, shadow) {
     const d = document.createElement('div');
@@ -17,9 +22,29 @@
     return d;
   }
 
+  function place(el, g) {
+    Object.assign(el.style, { left: g.left + 'px', top: g.top + 'px', width: g.width + 'px', height: g.height + 'px' });
+    el.classList.toggle('circle', g.shape === 'circle');
+  }
+
+  function drawWipe() {
+    const g = cfg && cfg.wipe;
+    if (!g || !g.on) { wipeCv.style.display = 'none'; frameEl.style.display = 'none'; return; }
+    place(wipeCv, g);
+    place(frameEl, g);
+    frameEl.style.display = g.frame ? 'block' : 'none';
+    if (wipeCv.width !== g.W || wipeCv.height !== g.H) { wipeCv.width = g.W; wipeCv.height = g.H; } // resizing clears it
+    if (g.fill === 'color') { wipeCtx.fillStyle = g.color; wipeCtx.fillRect(0, 0, g.W, g.H); }
+    else if (lastFill === 'color') wipeCtx.clearRect(0, 0, g.W, g.H); // wait for the first frame from the main process
+    lastFill = g.fill;
+    wipeCv.style.display = 'block';
+    wipeCv.style.opacity = !g.follow || visible ? '1' : '0';
+  }
+
   function draw() {
     root.textContent = '';
-    if (!cfg) return;
+    drawWipe();
+    if (!cfg || !cfg.ch.on) return;
     const ch = cfg.ch;
     const L = ch.len, T = ch.thick, G = ch.gap;
     const shadow = ch.outline ? '0 0 0 1px rgba(0,0,0,0.85)' : 'none';
@@ -65,5 +90,12 @@
   window.lumora.onOverlayVisible((v) => {
     visible = v;
     if (cfg) root.style.opacity = visible ? String(cfg.ch.op / 100) : '0';
+    if (cfg && cfg.wipe && cfg.wipe.follow) wipeCv.style.opacity = visible ? '1' : '0';
+  });
+  window.lumora.onOverlayWipeFrame((f) => {
+    const g = cfg && cfg.wipe;
+    if (!g || g.fill !== 'auto' || f.W !== wipeCv.width || f.H !== wipeCv.height) return;
+    const px = new Uint8ClampedArray(f.data.buffer, f.data.byteOffset, f.W * f.H * 4);
+    wipeCtx.putImageData(new ImageData(px, f.W, f.H), 0, 0);
   });
 })();

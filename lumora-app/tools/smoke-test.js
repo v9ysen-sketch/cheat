@@ -29,6 +29,11 @@ if (mons[0]) {
 }
 step('key state (right mouse)', () => win32.isKeyDown(0x02));
 step('cursor visible', () => win32.isCursorVisible());
+step('grab screen region 40x40 (Crosshair Eraser)', () => {
+  const buf = win32.grabRegion(0, 0, 40, 40);
+  win32.freeGrab();
+  return buf ? { bytes: buf.length, first: Array.from(buf.slice(0, 4)) } : null;
+});
 step('vk codes', () => [win32.vkFor('Mouse5'), win32.vkFor('F8'), win32.vkFor('Q')]);
 step('magnification filter set + reset', () => {
   const mag = require('../src/native/mag');

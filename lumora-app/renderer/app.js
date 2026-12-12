@@ -40,6 +40,7 @@
     diag: 'M3 12h4l3-8 4 16 3-8h4',
     map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
     eraser: 'M5 20h14M8 16l8-8 3 3-8 8H8v-3zM3 3l18 18',
+    wipe: 'M12 3v5M12 16v5M3 12h5M16 12h5M8.5 8.5h7v7h-7zM4 20L20 4',
     reticle: 'M12 4a8 8 0 1 1 0 16a8 8 0 0 1 0-16zM12 9v6M9 12h6',
     binds: 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8',
     theme: 'M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-2 0-3 2-1 3-1h1a3 3 0 0 0 3-3c0-5-4-9-9-9zM7.5 11h.01M10 7h.01M15 7.5h.01',
@@ -49,7 +50,7 @@
     about: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM12 11v6M12 7.5v.5',
     legal: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5'
   };
-  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['diag', 'Диагностика'], ['map', 'Карта'], ['crosshair', 'Прицел'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
+  const NAV_MAIN = [['display', 'Дисплей'], ['presets', 'Пресеты'], ['ai', 'Lumora AI'], ['boost', 'Буст FPS'], ['potato', 'Потато-графика'], ['diag', 'Диагностика'], ['map', 'Карта'], ['crosshair', 'Прицел'], ['wipe', 'Стереть прицел игры'], ['eraser', 'Скрытие прицела'], ['reticle', 'Сетка'], ['binds', 'Клавиши'], ['theme', 'Оформление'], ['community', 'Сообщество']];
   const NAV_GEN = [['account', 'Аккаунт'], ['settings', 'Настройки'], ['about', 'О программе'], ['legal', 'Документы']];
 
   const SCENES = {
@@ -71,7 +72,8 @@
     ['mildot', 'Мил-дот', 'Метки для оценки расстояния', 'M10 55h90M55 10v90M25 52v6M40 52v6M70 52v6M85 52v6M52 25h6M52 40h6M52 70h6M52 85h6'],
     ['corners', 'Уголки', 'Рамка вокруг центра', 'M30 42V30h12M68 30h12v12M80 68v12H68M42 80H30V68']
   ];
-  const BIND_ROWS = [['toggle', 'Вкл/выкл цвет'], ['next', 'Следующий пресет'], ['prev', 'Предыдущий пресет'], ['ch', 'Вкл/выкл прицел'], ['show', 'Показать окно Lumora'], ['map', 'Карта поверх игры']];
+  const BIND_ROWS = [['toggle', 'Вкл/выкл цвет'], ['next', 'Следующий пресет'], ['prev', 'Предыдущий пресет'], ['ch', 'Вкл/выкл прицел'], ['show', 'Показать окно Lumora'], ['map', 'Карта поверх игры'], ['wipe', 'Вкл/выкл стирание прицела игры']];
+  const WIPE_COLORS = [['#7F8C8D', 'Серый'], ['#1B1F24', 'Почти чёрный'], ['#E8EDF3', 'Светлый'], ['#6FA8DC', 'Небо'], ['#5E6B4E', 'Зелень']];
   const CH_COLORS = [['#2DE2B6', 'Мятный'], ['#FF3B5C', 'Красный'], ['#FFE14D', 'Жёлтый'], ['#FFFFFF', 'Белый'], ['#4DA8FF', 'Голубой'], ['#C86BFF', 'Фиолетовый']];
 
   // ---------- helpers ----------
@@ -345,6 +347,82 @@
         </div>
       </section>
     </div>`;
+  };
+
+  // Crosshair Eraser preview: a stand-in game crosshair, cut where the patch covers it.
+  function wipePreview() {
+    const s = set(), w = s.wipe, ch = s.ch;
+    const hx = w.x - w.w / 2, hy = w.y - w.h / 2;
+    const hole = w.shape === 'circle'
+      ? `<ellipse cx="${w.x}" cy="${w.y}" rx="${w.w / 2}" ry="${w.h / 2}" fill="#000"/>`
+      : `<rect x="${hx}" y="${hy}" width="${w.w}" height="${w.h}" fill="#000"/>`;
+    const radius = w.shape === 'circle' ? 'border-radius:50%;' : '';
+    return `
+      <svg style="position:absolute;left:-80px;top:-80px;overflow:visible" width="160" height="160" viewBox="-80 -80 160 160" aria-hidden="true">
+        <defs><mask id="wipeMask" maskUnits="userSpaceOnUse" x="-80" y="-80" width="160" height="160"><rect x="-80" y="-80" width="160" height="160" fill="#fff"/>${w.on && w.fill === 'auto' ? hole : ''}</mask></defs>
+        <g mask="url(#wipeMask)" stroke="#fff" stroke-width="1.6" stroke-linecap="square" fill="#fff" style="filter:drop-shadow(0 0 1px rgba(0,0,0,.8))">
+          <path d="M-12 0h7M5 0h7M0 -12v7M0 5v7"/><circle r="1.2" stroke="none"/>
+        </g>
+      </svg>
+      ${w.on && w.fill === 'color' ? `<div style="left:${hx}px;top:${hy}px;width:${w.w}px;height:${w.h}px;background:${w.color};${radius}"></div>` : ''}
+      ${w.frame ? `<div style="left:${hx}px;top:${hy}px;width:${w.w}px;height:${w.h}px;box-sizing:border-box;border:.5px dashed #FF3BD4;${radius}"></div>` : ''}
+      ${ch.on ? `<div style="left:0;top:0;opacity:${ch.op / 100}">${chArms(ch)}</div>` : ''}`;
+  }
+
+  function wipeStatusLine() {
+    const st = S.status || {}, ws = st.wipe || {}, w = set().wipe;
+    let html = '';
+    if (st.platform !== 'win32') html = '<span>Режим просмотра: стирание работает только в Windows</span>';
+    else if (!w.on) html = '<span>Выключено</span>';
+    else {
+      if (w.fill === 'auto') {
+        if (ws.grab === 'failed') html += '<span class="warn">Не получается снять область экрана. Так бывает на защищённом экране Windows (UAC) или в эксклюзивном полноэкранном режиме</span>';
+        else html += `<span class="ok">Работает: заплатка подстраивается под фон ${w.fps} раз в секунду</span>`;
+      } else html += '<span class="ok">Работает: заплатка своего цвета</span>';
+      if (ws.exclude === 'unsupported') html += '<span class="warn">Эта версия Windows не умеет прятать оверлей от захвата экрана (нужна Windows 10 версии 2004 или новее). Если прицел Lumora заходит за рамку, заплатка может брать его цвет</span>';
+    }
+    return `<div class="status" id="wipeStatus">${html}</div>`;
+  }
+
+  PAGES.wipe = () => {
+    const s = set(), w = s.wipe, ch = s.ch, sc = SCENES[s.game] || SCENES.robrun, key = s.binds.wipe;
+    const area = [['w', 'Ширина', 4, 120, w.w + ' px'], ['h', 'Высота', 4, 120, w.h + ' px'], ['x', 'Сдвиг вправо', -60, 60, w.x + ' px'], ['y', 'Сдвиг вниз', -60, 60, w.y + ' px']];
+    return `
+    <section class="card head">
+      <div><h1>Стереть прицел игры</h1><p class="muted" style="margin-top:8px;max-width:640px">Crosshair Eraser. Закрывает прицел самой игры маленькой заплаткой в цвет фона, и на экране остаётся только ваш прицел Lumora. Заплатка рисуется пикселями вокруг себя и обновляется вместе с картинкой. В файлы и память игры Lumora не вмешивается.</p></div>
+      <div class="hstack">${sw(w.on, 'toggleWipe', 'Стирать прицел игры', true)}</div>
+    </section>
+    ${wipeStatusLine()}
+    <div class="row">
+      <section class="card">
+        <h2>Область</h2>
+        <p class="note">Прицел игры должен целиком помещаться внутри. Размеры указаны для масштаба Windows 100%.</p>
+        ${area.map((d) => sliderHtml(d, w[d[0]], 'wipeSlider')).join('')}
+        <div class="between"><span class="small" style="font-weight:600">Форма</span>${seg('Форма заплатки', [['square', 'Квадрат'], ['circle', 'Круг']], 'wipeShape', w.shape)}</div>
+        <div class="between"><span><span class="small" style="font-weight:600">Рамка для настройки</span><br><span class="note">Розовый пунктир на экране, чтобы подогнать область</span></span>${sw(w.frame, 'wipeToggle', 'Рамка для настройки', false, 'frame')}</div>
+      </section>
+      <section class="card wide">
+        <div class="between"><h2>Превью</h2><span class="note">Белый крест — условный прицел игры, увеличено в 2 раза</span></div>
+        <div class="chbox" style="background:${sc.thumb}"><div class="center" id="wipePreview">${wipePreview()}</div></div>
+        ${ch.on ? '' : '<div class="hstack"><span class="note">Свой прицел Lumora сейчас выключен.</span><button type="button" class="btn small primary fill" data-act="toggleCh">Включить прицел</button><button type="button" class="btn small" data-act="go" data-arg="crosshair">Настроить</button></div>'}
+      </section>
+    </div>
+    <section class="card list" style="gap:0;padding-top:6px;padding-bottom:6px">
+      <div class="item"><div><div class="t">Заливка</div><div class="d">«Под фон» берёт цвета вокруг заплатки. «Свой цвет» — сплошная заливка без захвата экрана</div></div>${seg('Заливка', [['auto', 'Под фон'], ['color', 'Свой цвет']], 'wipeFill', w.fill)}</div>
+      ${w.fill === 'color' ? `<div class="item"><div><div class="t">Цвет заплатки</div></div><div class="hstack">${WIPE_COLORS.map((c) => `<button type="button" class="swatch${w.color === c[0] ? ' active' : ''}" style="background:${c[0]}" aria-label="${c[1]}" aria-pressed="${w.color === c[0]}" data-act="wipeColor" data-arg="${c[0]}"></button>`).join('')}<input type="color" value="${esc(w.color)}" data-change="wipeColor" aria-label="Свой цвет" style="width:40px;height:32px;border:0;background:none;padding:0"></div></div>` : ''}
+      ${w.fill === 'auto' ? `<div class="item"><div><div class="t">Частота обновления</div><div class="d">Чем выше, тем точнее заплатка в движении, но больше нагрузка на процессор</div></div>${seg('Частота', [[15, '15 к/с'], [30, '30 к/с'], [60, '60 к/с']], 'wipeFps', w.fps)}</div>` : ''}
+      <div class="item"><div><div class="t">Скрывать вместе с прицелом Lumora</div><div class="d">При прицеливании, в меню или по клавише — как в разделе «Скрытие прицела». Тогда заплатка не мешает оптике и меню игры</div></div>${sw(w.follow, 'wipeToggle', 'Скрывать вместе с прицелом Lumora', false, 'follow')}</div>
+      <div class="item"><div><div class="t">Горячая клавиша</div><div class="d">Включает и выключает стирание прямо в игре</div></div><div class="hstack"><kbd>${esc(key || 'нет')}</kbd><button type="button" class="btn small" data-act="go" data-arg="binds">Изменить</button></div></div>
+    </section>
+    <section class="card"><h2>Как настроить</h2>
+      <ol class="note" style="line-height:1.7;margin:0;padding-left:20px">
+        <li>Включите стирание и «Рамку для настройки».</li>
+        <li>Зайдите в игру. Ползунками «Ширина» и «Высота» подгоните рамку так, чтобы прицел игры был целиком внутри, с запасом в пару пикселей. Если прицел игры не ровно по центру, двигайте рамку сдвигом.</li>
+        <li>Если прицел игры расходится при беге или стрельбе, сделайте рамку под самый широкий вид или выберите форму «Круг».</li>
+        <li>Выключите рамку. Готово: виден только прицел Lumora.</li>
+      </ol>
+      <p class="note" style="margin-top:10px;line-height:1.6">Работает в оконном и безрамочном режимах игры: в эксклюзивном полноэкранном режиме Windows ничего не показывает поверх игры. Пока стирание включено, оверлей Lumora не попадает на скриншоты и в записи (OBS, Xbox Game Bar), иначе он мешал бы брать цвет фона.</p>
+    </section>`;
   };
 
   PAGES.eraser = () => {
@@ -767,6 +845,12 @@
     chImport: () => { const c = parseCh(ui.chImport || ''); if (c) { ui.chImport = ''; update({ ch: c }); } else { ui.chImport = ''; render(); } },
     copy: (which) => copyText(which === 'ch' ? chCode(set().ch) : shareCode(), which),
     eraserToggle: (k) => update({ eraser: { [k]: !set().eraser[k] } }),
+    toggleWipe: () => update({ wipe: { on: !set().wipe.on } }),
+    wipeToggle: (k) => update({ wipe: { [k]: !set().wipe[k] } }),
+    wipeShape: (v) => update({ wipe: { shape: v } }),
+    wipeFill: (v) => update({ wipe: { fill: v } }),
+    wipeColor: (c) => update({ wipe: { color: c } }),
+    wipeFps: (v) => update({ wipe: { fps: Number(v) } }),
     eraserMode: (m) => update({ eraser: { mode: m } }),
     reticle: (r) => update({ reticle: r }),
     listen: (id) => { ui.listening = ui.listening === id ? null : id; render(); },
@@ -805,6 +889,14 @@
       const code = document.getElementById('chCode');
       if (code) code.value = chCode(ch);
     },
+    wipeSlider: (key, val) => {
+      mergeLocal({ wipe: { [key]: Number(val) } });
+      sendSoon({ wipe: set().wipe });
+      const lab = document.getElementById('val-' + key);
+      if (lab) lab.textContent = set().wipe[key] + ' px';
+      const pv = document.getElementById('wipePreview');
+      if (pv) pv.innerHTML = wipePreview();
+    },
     split: (_k, val) => {
       ui.split = Number(val);
       const a = document.getElementById('afterLayer'); if (a) a.style.clipPath = `inset(0 0 0 ${ui.split}%)`;
@@ -820,11 +912,12 @@
     startWin: (el) => update({ app: { startWin: el.checked } }, false),
     chOutline: (el) => update({ ch: { outline: el.checked } }),
     chDot: (el) => update({ ch: { dot: el.checked } }),
+    wipeColor: (el) => update({ wipe: { color: el.value } }),
     mapUrl: (el) => update({ map: { url: el.value.trim() } }),
     potatoRes: (el) => { const [w, h] = el.value.split('x').map(Number); update({ potato: { width: w, height: h } }); }
   };
 
-  const RESET = { hue: 0, sat: 100, vib: 100, temp: 0, r: 100, g: 100, b: 100, bri: 100, con: 100, gam: 100, len: 6, thick: 2, gap: 3, op: 100 };
+  const RESET = { hue: 0, sat: 100, vib: 100, temp: 0, r: 100, g: 100, b: 100, bri: 100, con: 100, gam: 100, len: 6, thick: 2, gap: 3, op: 100, w: 28, h: 28, x: 0, y: 0 };
 
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
@@ -839,7 +932,7 @@
   document.addEventListener('change', (e) => {
     const el = e.target.closest('[data-change]');
     if (el && CHANGE[el.dataset.change]) CHANGE[el.dataset.change](el);
-    if (e.target.matches('input[type=range][data-input="colorSlider"],input[type=range][data-input="chSlider"]')) render();
+    if (e.target.matches('input[type=range][data-input="colorSlider"],input[type=range][data-input="chSlider"],input[type=range][data-input="wipeSlider"]')) render();
     if (e.target.matches('#nick')) render();
   });
   document.addEventListener('dblclick', (e) => {

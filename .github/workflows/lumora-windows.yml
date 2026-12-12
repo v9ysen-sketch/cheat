@@ -2,7 +2,7 @@ name: Lumora Windows build
 
 on:
   push:
-    branches: [ccr-79bf46a5-7ddqao]
+    branches: [ccr-79bf46a5-7ddqao, ccr-9ee9d68d-3p9zb2]
     paths: ['lumora-app/**', '.github/workflows/lumora-windows.yml']
   workflow_dispatch:
 
@@ -30,6 +30,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Crosshair Eraser fill test
+        run: npm test
 
       - name: Smoke test Windows bindings
         run: npm run smoke

@@ -1,7 +1,7 @@
 {
   "name": "lumora",
   "productName": "Lumora",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Lumora — цвет дисплея и прицел-оверлей для Windows",
   "main": "main.js",
   "private": true,
@@ -10,6 +10,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "node tools/smoke-test.js",
+    "test": "node tools/wipe-test.js",
     "dist": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {

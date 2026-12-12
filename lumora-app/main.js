@@ -8,6 +8,7 @@ const C = require('./src/color');
 const win32 = require('./src/native/win32');
 const { Boost } = require('./src/boost');
 const diag = require('./src/diag');
+const wipe = require('./src/wipe');
 
 const startHidden = process.argv.includes('--hidden');
 
@@ -30,6 +31,11 @@ let pollTimer = null;
 let liveRunning = false;
 let mapWin = null;
 let mapUrlLoaded = '';
+let wipeTimer = null;
+let wipePeriod = 0;
+let wipeGeom = null;
+let wipeExcluded = null;
+const wipeStatus = { exclude: '', grab: '' };
 
 const asset = (f) => path.join(__dirname, 'assets', f);
 
@@ -96,16 +102,86 @@ function syncOverlay(force) {
   const b = d.bounds;
   const cur = overlayWin.getBounds();
   if (force || cur.x !== b.x || cur.y !== b.y || cur.width !== b.width || cur.height !== b.height) overlayWin.setBounds(b);
-  overlayWin.webContents.send('overlay:config', { ch: s.ch, reticle: s.reticle });
-  if (s.ch.on) { if (!overlayWin.isVisible()) overlayWin.showInactive(); } else if (overlayWin.isVisible()) overlayWin.hide();
+  wipeGeom = s.wipe.on ? wipeGeometry(d) : null;
+  setWipeExclusion(s.wipe.on);
+  overlayWin.webContents.send('overlay:config', { ch: s.ch, reticle: s.reticle, wipe: wipeGeom });
+  if (s.ch.on || s.wipe.on) { if (!overlayWin.isVisible()) overlayWin.showInactive(); } else if (overlayWin.isVisible()) overlayWin.hide();
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   startPolling();
+  startWipe();
+}
+
+// ---------- Crosshair Eraser ----------
+// A patch over the game's own crosshair, filled with the background around it.
+// The overlay is hidden from screen capture, so the grab shows only the game;
+// nothing is read from or written to the game itself.
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
+
+function wipeGeometry(d) {
+  const s = store.get(), w = s.wipe;
+  const sf = d.scaleFactor || 1;
+  const m = engine.monitors[s.ch.display] || engine.monitors[0];
+  const pr = process.platform === 'win32' && m && m.rect ? m.rect
+    : { x: Math.round(d.bounds.x * sf), y: Math.round(d.bounds.y * sf), width: Math.round(d.bounds.width * sf), height: Math.round(d.bounds.height * sf) };
+  const W = Math.round(clamp(w.w, 4, 200) * sf), H = Math.round(clamp(w.h, 4, 200) * sf);
+  const relX = Math.round(pr.width / 2 + clamp(w.x, -100, 100) * sf - W / 2);
+  const relY = Math.round(pr.height / 2 + clamp(w.y, -100, 100) * sf - H / 2);
+  return {
+    on: true, shape: w.shape, fill: w.fill, color: w.color, frame: !!w.frame, follow: w.follow !== false,
+    W, H, left: relX / sf, top: relY / sf, width: W / sf, height: H / sf,
+    sx: pr.x + relX - wipe.BAND, sy: pr.y + relY - wipe.BAND
+  };
+}
+
+function setWipeExclusion(on) {
+  if (wipeExcluded === on || !overlayWin) return;
+  wipeExcluded = on;
+  if (process.platform !== 'win32') { wipeStatus.exclude = on ? 'n/a' : ''; return; }
+  try { wipeStatus.exclude = win32.setExcludeFromCapture(overlayWin.getNativeWindowHandle(), on); }
+  catch (e) { wipeStatus.exclude = 'unsupported'; }
+  if (!on) wipeStatus.exclude = '';
+}
+
+function startWipe() {
+  const s = store.get();
+  const need = s.wipe.on && s.wipe.fill === 'auto' && process.platform === 'win32';
+  if (!need) {
+    clearInterval(wipeTimer); wipeTimer = null; wipePeriod = 0;
+    if (!s.wipe.on) { win32.freeGrab(); setWipeGrab(''); }
+    return;
+  }
+  const period = Math.round(1000 / clamp(s.wipe.fps, 5, 60));
+  if (wipeTimer && wipePeriod === period) return;
+  clearInterval(wipeTimer);
+  wipePeriod = period;
+  wipeTimer = setInterval(wipeTick, period);
+}
+
+function wipeTick() {
+  const g = wipeGeom;
+  if (!g || !overlayWin || overlayWin.isDestroyed()) return;
+  if (g.follow && overlayVisible === false) return; // hidden with Lumora's crosshair: no need to grab
+  const sw = g.W + 2 * wipe.BAND, sh = g.H + 2 * wipe.BAND;
+  let src = null;
+  try { src = win32.grabRegion(g.sx, g.sy, sw, sh); } catch (e) { src = null; }
+  if (!src) { setWipeGrab('failed'); return; }
+  const out = new Uint8Array(g.W * g.H * 4);
+  if (!wipe.fillPatch(src, sw, sh, out)) return;
+  overlayWin.webContents.send('overlay:wipeFrame', { W: g.W, H: g.H, data: out });
+  setWipeGrab('ok');
+}
+
+function setWipeGrab(v) {
+  if (wipeStatus.grab === v) return;
+  wipeStatus.grab = v;
+  pushState();
 }
 
 // Hide-the-crosshair logic: right mouse, visible cursor (menus) or a custom key.
 function startPolling() {
   const s = store.get();
-  const need = s.ch.on && (s.eraser.rmb || s.eraser.menu || s.eraser.key);
+  const need = (s.ch.on || s.wipe.on) && (s.eraser.rmb || s.eraser.menu || s.eraser.key);
   if (!need) {
     clearInterval(pollTimer); pollTimer = null;
     setOverlayVisible(true);
@@ -195,7 +271,7 @@ function publicState() {
   return {
     settings: store.get(),
     presets: C.PRESETS,
-    status: { ...engine.status, binds: bindStatus, platform: process.platform, boost: boost ? boost.status : {} },
+    status: { ...engine.status, binds: bindStatus, platform: process.platform, boost: boost ? boost.status : {}, wipe: { ...wipeStatus } },
     version: app.getVersion()
   };
 }
@@ -216,7 +292,7 @@ function applySettings(patch) {
   store.patch(patch);
   const s = store.get();
   if ('displays' in patch || 'activeDisplay' in patch || 'app' in patch) applyAll();
-  if ('ch' in patch || 'reticle' in patch || 'eraser' in patch) syncOverlay(false);
+  if ('ch' in patch || 'reticle' in patch || 'eraser' in patch || 'wipe' in patch) syncOverlay(false);
   if (JSON.stringify(s.binds) !== prevBinds) registerBinds();
   if (s.app.startWin !== prevStartWin) setLoginItem();
   if ('map' in patch) syncMap();
@@ -265,6 +341,13 @@ function toggleCrosshair() {
   syncOverlay(false); pushState();
 }
 
+function toggleWipe() {
+  const s = store.get();
+  store.patch({ wipe: { on: !s.wipe.on } });
+  syncOverlay(false); pushState();
+  notify(s.wipe.on ? 'Прицел игры снова виден' : 'Прицел игры стёрт');
+}
+
 function toAccelerator(k) {
   return String(k || '').replace(/\bCtrl\b/g, 'CommandOrControl');
 }
@@ -273,7 +356,7 @@ function registerBinds() {
   globalShortcut.unregisterAll();
   bindStatus = {};
   const s = store.get();
-  const actions = { toggle: toggleColor, next: () => stepPreset(1), prev: () => stepPreset(-1), ch: toggleCrosshair, show: showMain, map: toggleMap };
+  const actions = { toggle: toggleColor, next: () => stepPreset(1), prev: () => stepPreset(-1), ch: toggleCrosshair, show: showMain, map: toggleMap, wipe: toggleWipe };
   for (const [id, fn] of Object.entries(actions)) {
     const key = s.binds[id];
     if (!key) { bindStatus[id] = 'none'; continue; }
@@ -294,6 +377,7 @@ function updateTray() {
     { type: 'separator' },
     { label: 'Цвет', type: 'checkbox', checked: colorOn, click: toggleColor },
     { label: 'Прицел', type: 'checkbox', checked: s.ch.on, click: toggleCrosshair },
+    { label: 'Стирать прицел игры', type: 'checkbox', checked: s.wipe.on, click: toggleWipe },
     { label: 'Карта поверх игры', click: toggleMap },
     { label: 'Следующий пресет', click: () => stepPreset(1) },
     { type: 'separator' },
@@ -411,6 +495,8 @@ app.on('window-all-closed', () => { /* stays in tray */ });
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   clearInterval(pollTimer);
+  clearInterval(wipeTimer);
+  win32.freeGrab();
   if (boost) boost.stopSync();
   if (store) store.saveNow();
   if (engine) engine.restore();

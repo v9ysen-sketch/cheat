@@ -51,6 +51,13 @@ function load() {
   const WndEnumProc = koffi.proto('bool __stdcall WndEnumProc(HWND hwnd, intptr_t data)');
   const kernel32 = koffi.load('kernel32.dll');
 
+  const BIH = koffi.struct('BITMAPINFOHEADER', {
+    biSize: 'uint32', biWidth: 'int32', biHeight: 'int32', biPlanes: 'uint16', biBitCount: 'uint16',
+    biCompression: 'uint32', biSizeImage: 'uint32', biXPelsPerMeter: 'int32', biYPelsPerMeter: 'int32',
+    biClrUsed: 'uint32', biClrImportant: 'uint32'
+  });
+  koffi.struct('BITMAPINFO', { bmiHeader: BIH, bmiColors: koffi.array('uint32', 4) });
+
   api = {
     MONITORINFO_SIZE: koffi.sizeof('MONITORINFOEXW'),
     CURSORINFO_SIZE: koffi.sizeof('CURSORINFO'),
@@ -74,6 +81,17 @@ function load() {
     SetPriorityClass: kernel32.func('bool __stdcall SetPriorityClass(HANDLE h, uint32_t cls)'),
     GetPriorityClass: kernel32.func('uint32_t __stdcall GetPriorityClass(HANDLE h)'),
     DEVMODE_SIZE: koffi.sizeof('DEVMODEW'),
+    // Screen grab for the Crosshair Eraser and capture exclusion for Lumora's own overlay.
+    GetDC: user32.func('HDC __stdcall GetDC(HWND hwnd)'),
+    ReleaseDC: user32.func('int __stdcall ReleaseDC(HWND hwnd, HDC hdc)'),
+    CreateCompatibleDC: gdi32.func('HDC __stdcall CreateCompatibleDC(HDC hdc)'),
+    CreateCompatibleBitmap: gdi32.func('HANDLE __stdcall CreateCompatibleBitmap(HDC hdc, int w, int h)'),
+    SelectObject: gdi32.func('HANDLE __stdcall SelectObject(HDC hdc, HANDLE obj)'),
+    DeleteObject: gdi32.func('bool __stdcall DeleteObject(HANDLE obj)'),
+    BitBlt: gdi32.func('bool __stdcall BitBlt(HDC dst, int x, int y, int w, int h, HDC src, int sx, int sy, uint32_t rop)'),
+    GetDIBits: gdi32.func('int __stdcall GetDIBits(HDC hdc, HANDLE bmp, uint32_t start, uint32_t lines, _Out_ uint8_t *bits, _Inout_ BITMAPINFO *bmi, uint32_t usage)'),
+    SetWindowDisplayAffinity: user32.func('bool __stdcall SetWindowDisplayAffinity(intptr_t hwnd, uint32_t affinity)'),
+    GetWindowDisplayAffinity: user32.func('bool __stdcall GetWindowDisplayAffinity(intptr_t hwnd, _Out_ uint32_t *affinity)'),
     MonitorEnumProc,
     WndEnumProc
   };
@@ -265,7 +283,78 @@ function resetResolution(device) {
   return a.ChangeDisplaySettingsExW(device, null, null, 0, null);
 }
 
+// ---------- screen grab (Crosshair Eraser) ----------
+
+const SRCCOPY = 0x00CC0020;
+const WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+let grabBmp = null; // cached bitmap, reused while the size stays the same
+
+function freeGrab() {
+  const a = load();
+  if (a && grabBmp) a.DeleteObject(grabBmp.bmp);
+  grabBmp = null;
+}
+
+/**
+ * Copies a screen rectangle (physical pixels, virtual-screen coordinates).
+ * Returns a Buffer of BGRA bytes, top-down, or null. Windows excluded from
+ * capture (Lumora's overlay) are not in the copy; the mouse cursor is not either.
+ */
+function grabRegion(x, y, w, h) {
+  const a = load();
+  if (!a || w < 1 || h < 1) return null;
+  const sdc = a.GetDC(null);
+  if (!sdc) return null;
+  let mdc = null;
+  try {
+    if (!grabBmp || grabBmp.w !== w || grabBmp.h !== h) {
+      freeGrab();
+      const hb = a.CreateCompatibleBitmap(sdc, w, h);
+      if (!hb) return null;
+      grabBmp = { bmp: hb, w, h };
+    }
+    mdc = a.CreateCompatibleDC(sdc);
+    if (!mdc) return null;
+    const old = a.SelectObject(mdc, grabBmp.bmp);
+    const ok = a.BitBlt(mdc, 0, 0, w, h, sdc, x, y, SRCCOPY);
+    a.SelectObject(mdc, old); // GetDIBits wants the bitmap out of any DC
+    if (!ok) return null;
+    const bmi = {
+      bmiHeader: { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: 0, biSizeImage: 0, biXPelsPerMeter: 0, biYPelsPerMeter: 0, biClrUsed: 0, biClrImportant: 0 },
+      bmiColors: [0, 0, 0, 0]
+    };
+    const out = Buffer.alloc(w * h * 4);
+    const lines = a.GetDIBits(mdc, grabBmp.bmp, 0, h, out, bmi, 0);
+    return lines === h ? out : null;
+  } finally {
+    if (mdc) a.DeleteDC(mdc);
+    a.ReleaseDC(null, sdc);
+  }
+}
+
+function hwndValue(buf) {
+  if (!buf || !buf.length) return 0;
+  return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
+}
+
+/**
+ * Hides a window (Electron getNativeWindowHandle() buffer) from screen capture:
+ * screenshots, recordings and Lumora's own grab. Needs Windows 10 2004 or newer.
+ * Returns 'ok', 'unsupported' or 'off'.
+ */
+function setExcludeFromCapture(hwndBuf, on) {
+  const a = load();
+  if (!a) return 'unsupported';
+  const h = hwndValue(hwndBuf);
+  if (!h) return 'unsupported';
+  if (!on) { a.SetWindowDisplayAffinity(h, WDA_NONE); return 'off'; }
+  if (!a.SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE)) return 'unsupported';
+  const cur = [0];
+  return a.GetWindowDisplayAffinity(h, cur) && cur[0] === WDA_EXCLUDEFROMCAPTURE ? 'ok' : 'unsupported';
+}
+
 module.exports = {
   isWin, load, listMonitors, getGammaRamp, setGammaRamp, isKeyDown, isCursorVisible, vkFor,
-  listWindows, exePath, setPriority, currentMode, listModes, setResolution, resetResolution
+  listWindows, exePath, setPriority, currentMode, listModes, setResolution, resetResolution,
+  grabRegion, freeGrab, setExcludeFromCapture
 };

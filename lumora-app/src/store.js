@@ -15,7 +15,9 @@ function defaults() {
     ch: { on: false, type: 'cross', color: '#2DE2B6', len: 6, thick: 2, gap: 3, op: 100, outline: true, dot: false, display: 0 },
     reticle: 'none',
     eraser: { rmb: true, menu: false, key: false, mode: 'hold', keyName: 'Mouse5' },
-    binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L', map: 'F6' },
+    // Crosshair Eraser: a patch over the game's own crosshair (sizes in screen px at 100% scale).
+    wipe: { on: false, w: 28, h: 28, x: 0, y: 0, shape: 'square', fill: 'auto', color: '#7F8C8D', fps: 30, frame: false, follow: true },
+    binds: { toggle: 'F8', next: 'F9', prev: 'F10', ch: 'F7', show: 'Ctrl+Shift+L', map: 'F6', wipe: '' },
     ui: { theme: 'mint', animOn: true, speed: 'normal', bg: '#07090D' },
     app: { startWin: false, tray: true, notify: true, lang: 'ru', satMode: 'auto' },
     profile: { nick: '' },
